@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-forest: #203b2c;
+  --color-brand-forest-dark: #14281d;
+  --color-brand-moss: #75875f;
+  --color-brand-sage: #e8eee2;
+  --color-brand-chrome: #d2dfc9;
+  --color-brand-cream: #f7f8f4;
+  --color-brand-ink: #26342a;
+  --color-brand-border: #d5ddd1;
+  --font-sans: Arial, Helvetica, sans-serif;
+  --animate-page-enter: page-enter-from-top 320ms ease-out both;
+  --animate-backdrop-fade: backdrop-fade-in 180ms ease-out both;
+  --animate-modal-enter: page-enter-from-top 320ms ease-out both;
+}
+
+@keyframes page-enter-from-top {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-width: 320px;
+    min-height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--color-brand-cream);
+    color: var(--color-brand-ink);
+    font-family: var(--font-sans);
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

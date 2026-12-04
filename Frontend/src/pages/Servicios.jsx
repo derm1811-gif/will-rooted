@@ -1,0 +1,177 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { API_URL, apiRequest } from '../services/api'
+import { servicesImages } from '../data/servicesImages'
+
+const DISPLAY_LIMIT = 12
+
+const Servicios = () => {
+  const [trips, setTrips] = useState([])
+  const [selectedCategory, setSelectedCategory] = useState('Todas')
+  const [expandedTrip, setExpandedTrip] = useState(null)
+  const [showAllTrips, setShowAllTrips] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    apiRequest('/services')
+      .then((result) => {
+        if (!cancelled) setTrips(result)
+      })
+      .catch((loadError) => {
+        if (!cancelled) setError(loadError.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const categories = ['Todas', ...new Set(trips.map((trip) => trip.category))]
+  const visibleTrips = selectedCategory === 'Todas'
+    ? trips
+    : trips.filter((trip) => trip.category === selectedCategory)
+  const displayedTrips = showAllTrips
+    ? visibleTrips
+    : visibleTrips.slice(0, DISPLAY_LIMIT)
+
+  return (
+    <main className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <header className="mb-8 text-center sm:mb-10">
+        <p className="mb-2 text-sm font-bold uppercase tracking-[0.2em] text-brand-moss">
+          Viajes con sentido
+        </p>
+        <h1 className="text-3xl font-bold text-brand-forest sm:text-4xl">
+          Servicios y experiencias
+        </h1>
+        <p className="mx-auto mt-3 max-w-2xl text-base text-gray-600 sm:text-lg">
+          Explora algunos de los paisajes naturales de Colombia y disfruta cada
+          destino con respeto por su entorno.
+        </p>
+      </header>
+
+      {error && <p className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm text-red-800" role="alert">{error}</p>}
+
+      {!loading && !error && (
+        <>
+          <nav className="mb-7 flex flex-wrap justify-center gap-2" aria-label="Filtrar experiencias por destino">
+            {categories.map((category) => (
+              <button
+                key={category}
+                className={`rounded-full border px-4 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest ${
+                  selectedCategory === category
+                    ? 'border-brand-forest bg-brand-forest text-white'
+                    : 'border-brand-forest/20 bg-white text-brand-forest hover:bg-brand-sage'
+                }`}
+                type="button"
+                aria-pressed={selectedCategory === category}
+                onClick={() => {
+                  setSelectedCategory(category)
+                  setExpandedTrip(null)
+                  setShowAllTrips(false)
+                }}
+              >
+                {category}
+              </button>
+            ))}
+          </nav>
+
+          <p className="mb-4 text-center text-sm text-gray-500" aria-live="polite">
+            {displayedTrips.length === visibleTrips.length
+              ? `${visibleTrips.length} ${visibleTrips.length === 1 ? 'experiencia disponible' : 'experiencias disponibles'}`
+              : `Mostrando ${displayedTrips.length} de ${visibleTrips.length} experiencias disponibles`}
+          </p>
+
+          <section
+            id="available-trips"
+            className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+            aria-label="Viajes disponibles"
+          >
+            {displayedTrips.map((trip) => {
+              const isExpanded = expandedTrip === trip.id
+
+              return (
+                <article
+                  key={trip.id}
+                  className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:-translate-y-1 hover:shadow-lg"
+                >
+                  <div className="relative overflow-hidden">
+                    <img
+                      src={trip.imageUrl ? `${API_URL}${trip.imageUrl}` : servicesImages[trip.imageIndex] || servicesImages[0]}
+                      alt={trip.destination}
+                      className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                    />
+                    <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-brand-forest shadow-sm">
+                      {trip.category}
+                    </span>
+                  </div>
+                  <div className="flex flex-1 flex-col p-5">
+                    <p className="text-sm font-semibold text-brand-moss">
+                      {trip.destination}
+                    </p>
+                    <h2 className="mt-1 text-xl font-bold text-brand-forest">
+                      {trip.title}
+                    </h2>
+                    <p className="mt-4 font-bold text-brand-forest">
+                      Desde {trip.price}
+                    </p>
+
+                    <div
+                      className="mt-4 rounded-xl bg-brand-cream/70 p-4"
+                      id={`trip-details-${trip.id}`}
+                      aria-label={`Detalles de ${trip.title}`}
+                      hidden={!isExpanded}
+                    >
+                      <p className="text-sm leading-6 text-gray-600">{trip.description}</p>
+                      <p className="mt-3 text-sm font-semibold text-brand-forest">
+                        Duración: {trip.duration}
+                      </p>
+                      <Link
+                        to="/contacto"
+                        className="mt-4 inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-semibold text-white no-underline transition hover:bg-brand-forest-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-dark"
+                      >
+                        Consultar experiencia
+                      </Link>
+                    </div>
+
+                    <button
+                      className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-brand-forest/20 px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest"
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-controls={`trip-details-${trip.id}`}
+                      onClick={() => setExpandedTrip(isExpanded ? null : trip.id)}
+                    >
+                      {isExpanded ? 'Ocultar detalles' : 'Ver detalles'}
+                      <span aria-hidden="true">{isExpanded ? '↑' : '↓'}</span>
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </section>
+
+          {visibleTrips.length > DISPLAY_LIMIT && (
+            <div className="mt-8 text-center">
+              <button
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-brand-forest px-6 py-3 text-sm font-bold text-white transition hover:bg-brand-forest-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest"
+                type="button"
+                aria-controls="available-trips"
+                onClick={() => setShowAllTrips((showAll) => !showAll)}
+              >
+                {showAllTrips ? 'Mostrar menos' : 'Mostrar todo'}
+              </button>
+            </div>
+          )}
+
+          {trips.length === 0 && <p className="mt-8 text-center text-sm text-gray-500">Aún no hay servicios disponibles.</p>}
+        </>
+      )}
+      {loading && <p className="py-10 text-center text-sm text-gray-500">Cargando servicios…</p>}
+    </main>
+  )
+}
+
+export default Servicios
