@@ -196,7 +196,7 @@ const Servicios = () => {
       {loading && <p className="py-10 text-center text-sm text-gray-500">Cargando servicios…</p>}
       {selectedTrip && (
         <div
-          className="fixed inset-0 z-[1200] grid place-items-start justify-items-center overflow-y-auto bg-brand-forest/55 p-4 pt-[78px] backdrop-blur-[2px] md:pt-[86px]"
+          className="fixed inset-0 z-[1200] grid place-items-start justify-items-center overflow-y-auto bg-brand-forest/55 p-4 pt-[10px] backdrop-blur-[2px]"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeTripDetails()
           }}
