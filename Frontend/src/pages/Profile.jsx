@@ -258,7 +258,7 @@ const Profile = () => {
                       <h3 className="mt-1 font-bold text-brand-forest">Historial de compras</h3>
                       <p className="mt-1 text-sm text-gray-600">Consulta el estado de tus compras y pagos.</p>
                     </div>
-                    <Link className="rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white no-underline" to="/productos">Explorar productos</Link>
+                    <Link className="rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white no-underline" to="/servicios">Explorar servicios</Link>
                   </div>
                   {ordersError && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{ordersError}</p>}
                   {paymentError && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{paymentError}</p>}
@@ -320,17 +320,17 @@ const Profile = () => {
                   <p className="text-xs font-extrabold uppercase tracking-wide text-brand-moss">Tus pedidos</p>
                   <h3 className="mt-1 text-lg font-bold text-brand-forest">Historial de compras</h3>
                   <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-600">
-                    Consulta tus productos, experiencias y estado de pago.
+                    Consulta tus experiencias y estado de pago.
                   </p>
                 </div>
-                <Link className="inline-flex min-h-10 items-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white no-underline" to="/productos">Ver productos</Link>
+                <Link className="inline-flex min-h-10 items-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white no-underline" to="/servicios">Ver servicios</Link>
               </div>
               {ordersError && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{ordersError}</p>}
               {paymentError && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{paymentError}</p>}
               {ordersLoading && <p className="mt-5 text-sm text-gray-500">Cargando tus pedidos…</p>}
               {!ordersLoading && orders.length === 0 && (
                 <div className="mt-5 rounded-xl border border-dashed border-brand-forest/20 bg-brand-cream/60 p-5 text-sm text-gray-600">
-                  Aún no tienes compras. Explora el catálogo o agrega una experiencia desde la página de servicios.
+                  Aún no tienes compras. Explora y elige un plan desde la página de servicios.
                 </div>
               )}
               {orders.length > 0 && (

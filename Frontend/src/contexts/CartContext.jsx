@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CartContext } from './cart-context'
+import { getPlanTotal } from '../utils/servicePlans'
 
 const STORAGE_KEY = 'wild-rooted-cart'
 const readCart = () => {
@@ -8,14 +9,17 @@ const readCart = () => {
     return Array.isArray(saved)
       ? saved.filter((item) => (
         item
-        && ['product', 'service'].includes(item.itemType)
+        && item.itemType === 'service'
         && Number.isInteger(item.itemId)
         && item.itemId > 0
         && typeof item.name === 'string'
         && Number.isFinite(item.priceCop)
         && item.priceCop > 0
+        && ['couple', 'home'].includes(item.planType)
         && Number.isInteger(item.quantity)
-        && item.quantity > 0
+        && (item.planType === 'couple'
+          ? item.quantity === 2
+          : item.quantity >= 3 && item.quantity <= 6)
       ))
       : []
   } catch {
@@ -37,32 +41,26 @@ export const CartProvider = ({ children }) => {
   const addItem = (item) => {
     updateItems((current) => {
       const existing = current.find(
-        (entry) => entry.itemType === item.itemType && entry.itemId === item.itemId,
+        (entry) => entry.itemId === item.itemId && entry.planType === item.planType,
       )
       if (existing) {
         return current.map((entry) => (
           entry === existing
-            ? { ...entry, quantity: Math.min(entry.quantity + 1, 100) }
+            ? { ...item }
             : entry
         ))
       }
-      return [...current, { ...item, quantity: 1 }]
+      return [...current, item]
     })
   }
 
-  const setQuantity = (itemType, itemId, quantity) => {
-    updateItems((current) => quantity < 1
-      ? current.filter((entry) => !(entry.itemType === itemType && entry.itemId === itemId))
-      : current.map((entry) => (
-        entry.itemType === itemType && entry.itemId === itemId
-          ? { ...entry, quantity: Math.min(quantity, 100) }
-          : entry
-      )))
-  }
-
-  const removeItem = (itemType, itemId) => {
+  const removeItem = (itemType, itemId, planType) => {
     updateItems((current) => current.filter(
-      (entry) => !(entry.itemType === itemType && entry.itemId === itemId),
+      (entry) => !(
+        entry.itemType === itemType
+        && entry.itemId === itemId
+        && entry.planType === planType
+      ),
     ))
   }
 
@@ -74,11 +72,13 @@ export const CartProvider = ({ children }) => {
   const value = {
     items,
     addItem,
-    setQuantity,
     removeItem,
     clearCart,
     count: items.reduce((total, item) => total + item.quantity, 0),
-    subtotal: items.reduce((total, item) => total + item.priceCop * item.quantity, 0),
+    subtotal: items.reduce(
+      (total, item) => total + getPlanTotal(item.priceCop, item.planType, item.quantity),
+      0,
+    ),
   }
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>

@@ -707,13 +707,28 @@ class ServiceRequest(BaseModel):
     imageIndex: int = Field(ge=0, le=5)
     imageUrl: str | None = Field(default=None, max_length=80)
 
-    @field_validator("destination", "category", "title", "description", "duration", "price")
+    @field_validator("destination", "title", "description", "duration", "price")
     @classmethod
     def normalize_service_text(cls, value):
         value = " ".join(value.split())
         if not value:
             raise ValueError("El campo no puede estar vacío")
         return value
+
+    @field_validator("category")
+    @classmethod
+    def normalize_service_category(cls, value):
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El campo no puede estar vacío")
+        return "Río" if value.casefold() in {"rios", "ríos", "rio", "río"} else value
+
+    @model_validator(mode="after")
+    def normalize_cancun_category(self):
+        destination = self.destination.casefold().replace("ú", "u")
+        if self.category.casefold() == "na" and "cancun" in destination:
+            self.category = "Costa"
+        return self
 
     @field_validator("imageUrl")
     @classmethod
@@ -745,9 +760,21 @@ class ProductRequest(BaseModel):
 
 
 class OrderItemRequest(BaseModel):
-    itemType: Literal["product", "service"]
+    itemType: Literal["service"]
     itemId: int = Field(gt=0)
     quantity: int = Field(ge=1, le=100)
+    planType: Literal["couple", "home"] | None = None
+
+    @model_validator(mode="after")
+    def validate_service_plan(self):
+        if self.itemType == "service":
+            if self.planType == "couple" and self.quantity != 2:
+                raise ValueError("El plan pareja debe incluir exactamente 2 boletos")
+            if self.planType == "home" and not 3 <= self.quantity <= 6:
+                raise ValueError("El plan hogar debe incluir entre 3 y 6 boletos")
+            if self.planType is None:
+                raise ValueError("Selecciona un plan para el servicio")
+        return self
 
 
 class OrderCreateRequest(BaseModel):
@@ -974,6 +1001,19 @@ def startup():
         )
     if not image_column:
         connection.execute("ALTER TABLE services ADD COLUMN image_url TEXT")
+    connection.execute(
+        """
+        UPDATE services SET category = 'Río'
+        WHERE lower(trim(category)) IN ('rios', 'ríos', 'rio', 'río')
+        """
+    )
+    connection.execute(
+        """
+        UPDATE services SET category = 'Costa'
+        WHERE lower(trim(category)) = 'na'
+          AND (lower(destination) LIKE '%cancun%' OR lower(destination) LIKE '%cancún%')
+        """
+    )
     connection.execute(
         f"""
         CREATE TABLE IF NOT EXISTS user_service_permissions (
@@ -1621,67 +1661,34 @@ def expire_pending_reservations(connection):
 def create_order(data: OrderCreateRequest, user=Depends(current_user)):
     quantities = {}
     for item in data.items:
-        key = (item.itemType, item.itemId)
+        key = (item.itemId, item.planType)
         quantities[key] = quantities.get(key, 0) + item.quantity
         if quantities[key] > 100:
             raise HTTPException(status_code=422, detail="La cantidad máxima por artículo es 100")
 
     connection = get_database()
     resolved_items = []
-    contains_products = False
     try:
         expire_pending_reservations(connection)
-        for (item_type, item_id), quantity in quantities.items():
-            if item_type == "product":
-                row = connection.execute(
-                    """
-                    SELECT id, name, price_cop, stock FROM products
-                    WHERE id = ? AND active = TRUE
-                    """,
-                    (item_id,),
-                ).fetchone()
-                if not row:
-                    raise HTTPException(status_code=404, detail="Uno de los productos ya no está disponible")
-                if row["stock"] < quantity:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Existencias insuficientes para {row['name']}",
-                    )
-                resolved_items.append(
-                    {
-                        "type": item_type,
-                        "id": item_id,
-                        "name": row["name"],
-                        "price": row["price_cop"],
-                        "quantity": quantity,
-                    }
-                )
-                contains_products = True
-            else:
-                row = connection.execute(
-                    "SELECT id, title, price FROM services WHERE id = ?",
-                    (item_id,),
-                ).fetchone()
-                if not row:
-                    raise HTTPException(status_code=404, detail="Uno de los servicios ya no está disponible")
-                resolved_items.append(
-                    {
-                        "type": item_type,
-                        "id": item_id,
-                        "name": row["title"],
-                        "price": parse_service_price(row["price"], require_valid=True),
-                        "quantity": quantity,
-                    }
-                )
-
-        if contains_products and not (
-            (data.deliveryAddress or "").strip()
-            and (data.city or "").strip()
-            and (data.department or "").strip()
-        ):
-            raise HTTPException(
-                status_code=422,
-                detail="Completa dirección, ciudad y departamento para enviar productos",
+        for (item_id, plan_type), quantity in quantities.items():
+            row = connection.execute(
+                "SELECT id, title, price FROM services WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Uno de los servicios ya no está disponible")
+            price = parse_service_price(row["price"], require_valid=True)
+            discount = 10 if plan_type == "couple" else 30
+            discounted_price = (price * (100 - discount) + 50) // 100
+            plan_name = "pareja" if plan_type == "couple" else "hogar"
+            resolved_items.append(
+                {
+                    "type": "service",
+                    "id": item_id,
+                    "name": f"{row['title']} (Plan {plan_name}, {quantity} boletos)",
+                    "price": discounted_price,
+                    "quantity": quantity,
+                }
             )
 
         subtotal = sum(item["price"] * item["quantity"] for item in resolved_items)

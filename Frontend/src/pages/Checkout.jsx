@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../hooks/useAuth'
 import { useCart } from '../hooks/useCart'
 import { apiRequest } from '../services/api'
+import { getDiscountedUnitPrice, getPlanDiscount, getPlanTotal } from '../utils/servicePlans'
 
 const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -53,16 +54,12 @@ const Checkout = () => {
     customerName: `${user?.firstName || ''} ${user?.lastName || ''}`.trim(),
     customerEmail: user?.email || '',
     customerPhone: user?.phone || '',
-    deliveryAddress: user?.address || '',
-    city: '',
-    department: '',
   })
   const [orderId, setOrderId] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState('card')
   const [redirecting, setRedirecting] = useState(false)
-  const needsShipping = items.some((item) => item.itemType === 'product')
 
   useEffect(() => {
     if (!user) navigate('/login', { replace: true, state: { from: '/checkout' } })
@@ -86,10 +83,12 @@ const Checkout = () => {
           method: 'POST',
           body: JSON.stringify({
             ...form,
-            deliveryAddress: needsShipping ? form.deliveryAddress : null,
-            city: needsShipping ? form.city : null,
-            department: needsShipping ? form.department : null,
-            items: items.map(({ itemType, itemId, quantity }) => ({ itemType, itemId, quantity })),
+            items: items.map(({ itemType, itemId, quantity, planType }) => ({
+              itemType,
+              itemId,
+              quantity,
+              planType,
+            })),
           }),
         })
         nextOrderId = order.id
@@ -144,33 +143,6 @@ const Checkout = () => {
             ))}
           </div>
 
-          {needsShipping && (
-            <section className="mt-6 border-t border-gray-100 pt-5">
-              <h2 className="text-lg font-bold text-brand-forest">Dirección de entrega</h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                {[
-                  ['deliveryAddress', 'Dirección'],
-                  ['city', 'Ciudad o municipio'],
-                  ['department', 'Departamento'],
-                ].map(([name, label]) => (
-                  <label className="grid gap-1.5 text-sm font-semibold text-gray-700 sm:col-span-2" key={name}>
-                    {label}
-                    <input
-                      className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-brand-moss focus:ring-4 focus:ring-brand-moss/15"
-                      name={name}
-                      required
-                      minLength={2}
-                      maxLength={240}
-                      autoComplete={name === 'deliveryAddress' ? 'street-address' : 'address-level2'}
-                      value={form[name]}
-                      onChange={updateField}
-                    />
-                  </label>
-                ))}
-              </div>
-            </section>
-          )}
-
           <fieldset className="mt-6 border-t border-gray-100 pt-5">
             <legend className="text-lg font-bold text-brand-forest">Método de pago</legend>
             <p className="mt-1 text-sm text-gray-600">Elige una opción para completar la demostración.</p>
@@ -221,9 +193,12 @@ const Checkout = () => {
           <h2 className="text-lg font-bold text-brand-forest">Resumen del pedido</h2>
           <ul className="mt-4 grid gap-3">
             {items.map((item) => (
-              <li className="flex justify-between gap-3 text-sm" key={`${item.itemType}-${item.itemId}`}>
-                <span className="text-gray-600">{item.quantity} × {item.name}</span>
-                <span className="font-semibold text-brand-forest">{formatCop(item.quantity * item.priceCop)}</span>
+              <li className="flex justify-between gap-3 text-sm" key={`${item.itemType}-${item.itemId}-${item.planType}`}>
+                <span className="text-gray-600">
+                  Plan {item.planType === 'couple' ? 'pareja' : 'hogar'} · {item.quantity} × {item.name}
+                  <small className="block">{getPlanDiscount(item.planType)}% de descuento · {formatCop(getDiscountedUnitPrice(item.priceCop, item.planType))} por boleto</small>
+                </span>
+                <span className="font-semibold text-brand-forest">{formatCop(getPlanTotal(item.priceCop, item.planType, item.quantity))}</span>
               </li>
             ))}
           </ul>

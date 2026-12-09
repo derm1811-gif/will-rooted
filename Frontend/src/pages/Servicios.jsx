@@ -3,14 +3,23 @@ import { Link } from 'react-router-dom'
 import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
 import { useCart } from '../hooks/useCart'
+import { getDiscountedUnitPrice, getPlanTotal } from '../utils/servicePlans'
 
 const DISPLAY_LIMIT = 12
+
+const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0,
+}).format(amount)
 
 const Servicios = () => {
   const [trips, setTrips] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('Todas')
   const [expandedTrip, setExpandedTrip] = useState(null)
   const [showAllTrips, setShowAllTrips] = useState(false)
+  const [selectedPlan, setSelectedPlan] = useState('couple')
+  const [homeTicketCount, setHomeTicketCount] = useState(3)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cartMessage, setCartMessage] = useState('')
@@ -123,7 +132,9 @@ const Servicios = () => {
                       {trip.title}
                     </h2>
                     <p className="mt-4 font-bold text-brand-forest">
-                      Desde {trip.price}
+                      {Number.isInteger(trip.priceCop)
+                        ? `Desde ${trip.price} por boleto`
+                        : 'Precio por cotizar'}
                     </p>
 
                     <div
@@ -142,23 +153,80 @@ const Servicios = () => {
                       >
                         Consultar experiencia
                       </Link>
-                      <button
-                        className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage disabled:cursor-not-allowed disabled:opacity-50"
-                        type="button"
-                        disabled={!Number.isInteger(trip.priceCop)}
-                        title={!Number.isInteger(trip.priceCop) ? 'Este servicio requiere cotización' : undefined}
-                        onClick={() => {
-                          addItem({
-                            itemType: 'service',
-                            itemId: trip.id,
-                            name: trip.title,
-                            priceCop: trip.priceCop,
-                          })
-                          setCartMessage(trip.title)
-                        }}
-                      >
-                        {Number.isInteger(trip.priceCop) ? 'Agregar experiencia al carrito' : 'Consultar para cotizar'}
-                      </button>
+                      {Number.isInteger(trip.priceCop) ? (
+                        <>
+                          <fieldset className="mt-4 grid gap-2">
+                            <legend className="text-sm font-bold text-brand-forest">Elige tu plan</legend>
+                            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
+                              <input
+                                className="mt-0.5 accent-brand-forest"
+                                type="radio"
+                                name={`plan-${trip.id}`}
+                                checked={selectedPlan === 'couple'}
+                                onChange={() => setSelectedPlan('couple')}
+                              />
+                              <span>
+                                <span className="block font-bold text-brand-forest">Plan pareja · 2 boletos</span>
+                                <span className="text-gray-600">10% de descuento · {formatCop(getDiscountedUnitPrice(trip.priceCop, 'couple'))} por boleto</span>
+                              </span>
+                            </label>
+                            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
+                              <input
+                                className="mt-0.5 accent-brand-forest"
+                                type="radio"
+                                name={`plan-${trip.id}`}
+                                checked={selectedPlan === 'home'}
+                                onChange={() => setSelectedPlan('home')}
+                              />
+                              <span className="flex-1">
+                                <span className="block font-bold text-brand-forest">Plan hogar · 3 a 6 boletos</span>
+                                <span className="text-gray-600">30% de descuento · {formatCop(getDiscountedUnitPrice(trip.priceCop, 'home'))} por boleto</span>
+                                {selectedPlan === 'home' && (
+                                  <select
+                                    className="mt-2 min-h-9 rounded-md border border-gray-200 px-2 text-sm"
+                                    aria-label="Cantidad de boletos del plan hogar"
+                                    value={homeTicketCount}
+                                    onChange={(event) => setHomeTicketCount(Number(event.target.value))}
+                                  >
+                                    {[3, 4, 5, 6].map((ticketCount) => (
+                                      <option key={ticketCount} value={ticketCount}>{ticketCount} boletos</option>
+                                    ))}
+                                  </select>
+                                )}
+                              </span>
+                            </label>
+                          </fieldset>
+                          <p className="mt-3 text-sm font-bold text-brand-forest">
+                            Total del plan: {formatCop(getPlanTotal(
+                              trip.priceCop,
+                              selectedPlan,
+                              selectedPlan === 'couple' ? 2 : homeTicketCount,
+                            ))}
+                          </p>
+                          <button
+                            className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage"
+                            type="button"
+                            onClick={() => {
+                              const quantity = selectedPlan === 'couple' ? 2 : homeTicketCount
+                              addItem({
+                                itemType: 'service',
+                                itemId: trip.id,
+                                name: trip.title,
+                                priceCop: trip.priceCop,
+                                planType: selectedPlan,
+                                quantity,
+                              })
+                              setCartMessage(`${trip.title} · plan ${selectedPlan === 'couple' ? 'pareja' : 'hogar'}`)
+                            }}
+                          >
+                            Agregar plan al carrito
+                          </button>
+                        </>
+                      ) : (
+                        <p className="mt-4 text-sm font-semibold text-gray-600">
+                          Este servicio requiere cotización. <Link className="text-brand-forest underline" to="/contacto">Contáctanos</Link>
+                        </p>
+                      )}
                     </div>
 
                     <button

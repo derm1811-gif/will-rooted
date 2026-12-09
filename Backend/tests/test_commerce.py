@@ -59,22 +59,77 @@ class CommerceTests(unittest.TestCase):
             stock=5,
             imageIndex=0,
         ), self.admin)
+        self.service = main.create_service(main.ServiceRequest(
+            destination="Destino de prueba",
+            category="Naturaleza",
+            title="Experiencia de prueba",
+            description="Una experiencia de naturaleza para probar planes.",
+            duration="2 días",
+            price="$100.000 COP",
+            imageIndex=0,
+        ), self.admin)
 
     def create_order(self, quantity=2):
+        connection = main.get_database()
+        now = main.datetime.now(main.timezone.utc).isoformat()
+        reference = f"WR-TEST-{main.uuid.uuid4().hex}"
+        result = connection.execute(
+            """
+            INSERT INTO orders
+            (reference, user_id, customer_name, customer_email, customer_phone,
+             delivery_address, city, department, subtotal_cop, shipping_cop,
+             total_cop, status, payment_status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'PENDING', ?, ?)
+            """,
+            (
+                reference,
+                self.user["id"],
+                "Ana Cliente",
+                "client@example.test",
+                "3001234567",
+                "Carrera 10 # 20-30",
+                "Bogotá",
+                "Cundinamarca",
+                12500 * quantity,
+                12500 * quantity,
+                now,
+                now,
+            ),
+        )
+        order_id = result.lastrowid
+        connection.execute(
+            """
+            INSERT INTO order_items
+            (order_id, item_type, item_id, item_name, unit_price_cop, quantity, created_at)
+            VALUES (?, 'product', ?, ?, ?, ?, ?)
+            """,
+            (
+                order_id,
+                self.product["id"],
+                "Producto de prueba",
+                12500,
+                quantity,
+                now,
+            ),
+        )
+        connection.commit()
+        order = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        response = main.order_to_dict(connection, order, include_customer=True)
+        connection.close()
+        return response
+
+    def create_service_order(self, plan_type="couple", quantity=2):
         return main.create_order(
             main.OrderCreateRequest(
                 customerName="Ana Cliente",
                 customerEmail="client@example.test",
                 customerPhone="3001234567",
-                deliveryAddress="Carrera 10 # 20-30",
-                city="Bogotá",
-                department="Cundinamarca",
                 items=[
                     {
-                        "itemType": "product",
-                        "itemId": self.product["id"],
+                        "itemType": "service",
+                        "itemId": self.service["id"],
                         "quantity": quantity,
-                        "unitPriceCop": 1,
+                        "planType": plan_type,
                     },
                 ],
             ),
@@ -148,7 +203,7 @@ class CommerceTests(unittest.TestCase):
         connection.close()
         return row["stock"]
 
-    def test_order_uses_server_price_and_payment_reserves_stock_once(self):
+    def test_legacy_product_order_payment_reserves_stock_once(self):
         order = self.create_order()
         self.assertEqual(order["totalCop"], 25000)
         self.assertEqual(self.product_stock(), 5)
@@ -321,13 +376,80 @@ class CommerceTests(unittest.TestCase):
                         main.OrderItemRequest(
                             itemType="service",
                             itemId=created["id"],
-                            quantity=1,
+                            quantity=2,
+                            planType="couple",
                         ),
                     ],
                 ),
                 self.user,
             )
         self.assertEqual(error.exception.status_code, 409)
+
+    def test_service_plans_apply_server_side_discounts(self):
+        couple = self.create_service_order("couple", 2)
+        self.assertEqual(couple["totalCop"], 180000)
+        self.assertEqual(couple["items"][0]["unitPriceCop"], 90000)
+        self.assertIn("Plan pareja", couple["items"][0]["name"])
+
+        home = self.create_service_order("home", 4)
+        self.assertEqual(home["totalCop"], 280000)
+        self.assertEqual(home["items"][0]["unitPriceCop"], 70000)
+        self.assertIn("Plan hogar", home["items"][0]["name"])
+
+    def test_service_plans_enforce_ticket_counts_and_categories_are_normalized(self):
+        with self.assertRaises(ValueError):
+            main.OrderItemRequest(itemType="product", itemId=self.product["id"], quantity=1)
+        with self.assertRaises(ValueError):
+            main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=1, planType="couple")
+        with self.assertRaises(ValueError):
+            main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=7, planType="home")
+
+        river = main.ServiceRequest(
+            destination="Río de prueba",
+            category="rios",
+            title="Experiencia fluvial",
+            description="Un recorrido de prueba por paisajes junto al río.",
+            duration="1 día",
+            price="$100.000 COP",
+            imageIndex=0,
+        )
+        cancun = main.ServiceRequest(
+            destination="Cancún, México",
+            category="na",
+            title="Playas de prueba",
+            description="Una experiencia de prueba para validar la categoría.",
+            duration="1 día",
+            price="$100.000 COP",
+            imageIndex=0,
+        )
+        self.assertEqual(river.category, "Río")
+        self.assertEqual(cancun.category, "Costa")
+
+    def test_startup_normalizes_existing_river_and_cancun_categories(self):
+        connection = main.get_database()
+        connection.execute(
+            """
+            INSERT INTO services (destination, category, title, description, duration, price, image_index)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("Caño Cristales", "rios", "Ríos de prueba", "Un servicio de prueba para normalizar ríos.", "1 día", "$100.000 COP", 0),
+        )
+        river_id = connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        connection.execute(
+            """
+            INSERT INTO services (destination, category, title, description, duration, price, image_index)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("Cancún, México", "na", "Playas de prueba", "Un servicio de prueba para normalizar costa.", "1 día", "$100.000 COP", 0),
+        )
+        cancun_id = connection.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
+        connection.commit()
+        connection.close()
+
+        main.startup()
+        services = {service["id"]: service for service in main.list_services(None)}
+        self.assertEqual(services[river_id]["category"], "Río")
+        self.assertEqual(services[cancun_id]["category"], "Costa")
 
 
 if __name__ == "__main__":

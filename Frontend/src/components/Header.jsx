@@ -7,7 +7,6 @@ import ConfirmDialog from './ConfirmDialog'
 const links = [
   { to: '/', label: 'Inicio', end: true },
   { to: '/servicios', label: 'Servicios' },
-  { to: '/productos', label: 'Productos' },
   { to: '/carrito', label: 'Carrito' },
   { to: '/nosotros', label: 'Quiénes somos' },
   { to: '/contacto', label: 'Contacto' },

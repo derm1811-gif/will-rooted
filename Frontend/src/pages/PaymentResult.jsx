@@ -111,7 +111,7 @@ const PaymentResult = () => {
         {order?.paymentStatus === 'PENDING' && <p className="mt-4 text-sm text-gray-600">La confirmación puede tardar unos segundos. Esta página consulta el estado automáticamente.</p>}
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link className="inline-flex min-h-10 items-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white no-underline" to="/perfil">Ir a mis pedidos</Link>
-          <Link className="inline-flex min-h-10 items-center rounded-lg border border-brand-forest/20 px-4 py-2 text-sm font-bold text-brand-forest no-underline" to="/productos">Seguir explorando</Link>
+          <Link className="inline-flex min-h-10 items-center rounded-lg border border-brand-forest/20 px-4 py-2 text-sm font-bold text-brand-forest no-underline" to="/servicios">Seguir explorando</Link>
         </div>
       </section>
     </main>

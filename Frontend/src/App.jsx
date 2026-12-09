@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import Index from './pages/Index'
@@ -12,7 +12,6 @@ import Admin from './pages/Admin'
 import Profile from './pages/Profile'
 import ChatBot from './components/ChatBot'
 import SocialIcon from './components/SocialIcon'
-import Products from './pages/Products'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import PaymentResult from './pages/PaymentResult'
@@ -30,7 +29,7 @@ const App = () => {
       <Routes location={location}>
         <Route path="/" element={<Index />} />
         <Route path="/servicios" element={<Servicios />} />
-        <Route path="/productos" element={<Products />} />
+        <Route path="/productos" element={<Navigate to="/servicios" replace />} />
         <Route path="/carrito" element={<Cart />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/pago/resultado" element={<PaymentResult />} />
