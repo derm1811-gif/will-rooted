@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
@@ -17,11 +17,13 @@ const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
 const Servicios = () => {
   const [trips, setTrips] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('Todas')
-  const [expandedTrip, setExpandedTrip] = useState(null)
+  const [selectedTrip, setSelectedTrip] = useState(null)
   const [showAllTrips, setShowAllTrips] = useState(false)
   const [selectedPlan, setSelectedPlan] = useState('couple')
   const [homeTicketCount, setHomeTicketCount] = useState(3)
   const [pendingCartItem, setPendingCartItem] = useState(null)
+  const detailsTriggerRef = useRef(null)
+  const detailsCloseRef = useRef(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cartMessage, setCartMessage] = useState('')
@@ -43,6 +45,25 @@ const Servicios = () => {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (!selectedTrip) return undefined
+
+    detailsCloseRef.current?.focus()
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setSelectedTrip(null)
+        detailsTriggerRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [selectedTrip])
+
+  const closeTripDetails = () => {
+    setSelectedTrip(null)
+    window.requestAnimationFrame(() => detailsTriggerRef.current?.focus())
+  }
 
   const categories = ['Todas', ...new Set(trips.map((trip) => trip.category))]
   const visibleTrips = selectedCategory === 'Todas'
@@ -88,7 +109,7 @@ const Servicios = () => {
                 aria-pressed={selectedCategory === category}
                 onClick={() => {
                   setSelectedCategory(category)
-                  setExpandedTrip(null)
+                  setSelectedTrip(null)
                   setShowAllTrips(false)
                 }}
               >
@@ -109,8 +130,6 @@ const Servicios = () => {
             aria-label="Viajes disponibles"
           >
             {displayedTrips.map((trip) => {
-              const isExpanded = expandedTrip === trip.id
-
               return (
                 <article
                   key={trip.id}
@@ -139,107 +158,18 @@ const Servicios = () => {
                         : 'Precio por cotizar'}
                     </p>
 
-                    <div
-                      className="mt-4 rounded-xl bg-brand-cream/70 p-4"
-                      id={`trip-details-${trip.id}`}
-                      aria-label={`Detalles de ${trip.title}`}
-                      hidden={!isExpanded}
-                    >
-                      <p className="text-sm leading-6 text-gray-600">{trip.description}</p>
-                      <p className="mt-3 text-sm font-semibold text-brand-forest">
-                        Duración: {trip.duration}
-                      </p>
-                      <Link
-                        to="/contacto"
-                        className="mt-4 inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-semibold text-white no-underline transition hover:bg-brand-forest-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-dark"
-                      >
-                        Consultar experiencia
-                      </Link>
-                      {Number.isInteger(trip.priceCop) ? (
-                        <>
-                          <fieldset className="mt-4 grid gap-2">
-                            <legend className="text-sm font-bold text-brand-forest">Elige tu plan</legend>
-                            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
-                              <input
-                                className="mt-0.5 accent-brand-forest"
-                                type="radio"
-                                name={`plan-${trip.id}`}
-                                checked={selectedPlan === 'couple'}
-                                onChange={() => setSelectedPlan('couple')}
-                              />
-                              <span>
-                                <span className="block font-bold text-brand-forest">Plan pareja · 2 boletos</span>
-                                <span className="text-gray-600">10% de descuento · {formatCop(getDiscountedUnitPrice(trip.priceCop, 'couple'))} por boleto</span>
-                              </span>
-                            </label>
-                            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
-                              <input
-                                className="mt-0.5 accent-brand-forest"
-                                type="radio"
-                                name={`plan-${trip.id}`}
-                                checked={selectedPlan === 'home'}
-                                onChange={() => setSelectedPlan('home')}
-                              />
-                              <span className="flex-1">
-                                <span className="block font-bold text-brand-forest">Plan hogar · 3 a 6 boletos</span>
-                                <span className="text-gray-600">30% de descuento · {formatCop(getDiscountedUnitPrice(trip.priceCop, 'home'))} por boleto</span>
-                                {selectedPlan === 'home' && (
-                                  <select
-                                    className="mt-2 min-h-9 rounded-md border border-gray-200 px-2 text-sm"
-                                    aria-label="Cantidad de boletos del plan hogar"
-                                    value={homeTicketCount}
-                                    onChange={(event) => setHomeTicketCount(Number(event.target.value))}
-                                  >
-                                    {[3, 4, 5, 6].map((ticketCount) => (
-                                      <option key={ticketCount} value={ticketCount}>{ticketCount} boletos</option>
-                                    ))}
-                                  </select>
-                                )}
-                              </span>
-                            </label>
-                          </fieldset>
-                          <p className="mt-3 text-sm font-bold text-brand-forest">
-                            Total del plan: {formatCop(getPlanTotal(
-                              trip.priceCop,
-                              selectedPlan,
-                              selectedPlan === 'couple' ? 2 : homeTicketCount,
-                            ))}
-                          </p>
-                          <button
-                            className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage"
-                            type="button"
-                            onClick={() => {
-                              const quantity = selectedPlan === 'couple' ? 2 : homeTicketCount
-                              setCartMessage('')
-                              setPendingCartItem({
-                                itemType: 'service',
-                                itemId: trip.id,
-                                name: trip.title,
-                                priceCop: trip.priceCop,
-                                planType: selectedPlan,
-                                quantity,
-                              })
-                            }}
-                          >
-                            Agregar plan al carrito
-                          </button>
-                        </>
-                      ) : (
-                        <p className="mt-4 text-sm font-semibold text-gray-600">
-                          Este servicio requiere cotización. <Link className="text-brand-forest underline" to="/contacto">Contáctanos</Link>
-                        </p>
-                      )}
-                    </div>
-
                     <button
                       className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-brand-forest/20 px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest"
                       type="button"
-                      aria-expanded={isExpanded}
-                      aria-controls={`trip-details-${trip.id}`}
-                      onClick={() => setExpandedTrip(isExpanded ? null : trip.id)}
+                      aria-haspopup="dialog"
+                      aria-label={`Ver detalles de ${trip.title}`}
+                      onClick={(event) => {
+                        detailsTriggerRef.current = event.currentTarget
+                        setSelectedTrip(trip)
+                      }}
                     >
-                      {isExpanded ? 'Ocultar detalles' : 'Ver detalles'}
-                      <span aria-hidden="true">{isExpanded ? '↑' : '↓'}</span>
+                      Ver detalles
+                      <span aria-hidden="true">↓</span>
                     </button>
                   </div>
                 </article>
@@ -264,6 +194,125 @@ const Servicios = () => {
         </>
       )}
       {loading && <p className="py-10 text-center text-sm text-gray-500">Cargando servicios…</p>}
+      {selectedTrip && (
+        <div
+          className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4 backdrop-blur-[2px]"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeTripDetails()
+          }}
+        >
+          <section
+            className="my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trip-details-title"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-brand-moss">{selectedTrip.destination}</p>
+                <h2 id="trip-details-title" className="mt-1 text-2xl font-bold text-brand-forest">
+                  {selectedTrip.title}
+                </h2>
+              </div>
+              <button
+                ref={detailsCloseRef}
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-gray-200 text-xl text-gray-600 transition hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest"
+                type="button"
+                aria-label="Cerrar detalles"
+                onClick={closeTripDetails}
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-5 rounded-xl bg-brand-cream/70 p-4 sm:p-5">
+              <p className="text-sm leading-6 text-gray-600">{selectedTrip.description}</p>
+              <p className="mt-3 text-sm font-semibold text-brand-forest">
+                Duración: {selectedTrip.duration}
+              </p>
+              <Link
+                to="/contacto"
+                className="mt-4 inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-semibold text-white no-underline transition hover:bg-brand-forest-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-dark"
+              >
+                Consultar experiencia
+              </Link>
+              {Number.isInteger(selectedTrip.priceCop) ? (
+                <>
+                  <fieldset className="mt-4 grid gap-2">
+                    <legend className="text-sm font-bold text-brand-forest">Elige tu plan</legend>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
+                      <input
+                        className="mt-0.5 accent-brand-forest"
+                        type="radio"
+                        name={`plan-${selectedTrip.id}`}
+                        checked={selectedPlan === 'couple'}
+                        onChange={() => setSelectedPlan('couple')}
+                      />
+                      <span>
+                        <span className="block font-bold text-brand-forest">Plan pareja · 2 boletos</span>
+                        <span className="text-gray-600">10% de descuento · {formatCop(getDiscountedUnitPrice(selectedTrip.priceCop, 'couple'))} por boleto</span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
+                      <input
+                        className="mt-0.5 accent-brand-forest"
+                        type="radio"
+                        name={`plan-${selectedTrip.id}`}
+                        checked={selectedPlan === 'home'}
+                        onChange={() => setSelectedPlan('home')}
+                      />
+                      <span className="flex-1">
+                        <span className="block font-bold text-brand-forest">Plan hogar · 3 a 6 boletos</span>
+                        <span className="text-gray-600">30% de descuento · {formatCop(getDiscountedUnitPrice(selectedTrip.priceCop, 'home'))} por boleto</span>
+                        {selectedPlan === 'home' && (
+                          <select
+                            className="mt-2 min-h-9 rounded-md border border-gray-200 px-2 text-sm"
+                            aria-label="Cantidad de boletos del plan hogar"
+                            value={homeTicketCount}
+                            onChange={(event) => setHomeTicketCount(Number(event.target.value))}
+                          >
+                            {[3, 4, 5, 6].map((ticketCount) => (
+                              <option key={ticketCount} value={ticketCount}>{ticketCount} boletos</option>
+                            ))}
+                          </select>
+                        )}
+                      </span>
+                    </label>
+                  </fieldset>
+                  <p className="mt-3 text-sm font-bold text-brand-forest">
+                    Total del plan: {formatCop(getPlanTotal(
+                      selectedTrip.priceCop,
+                      selectedPlan,
+                      selectedPlan === 'couple' ? 2 : homeTicketCount,
+                    ))}
+                  </p>
+                  <button
+                    className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage"
+                    type="button"
+                    onClick={() => {
+                      const quantity = selectedPlan === 'couple' ? 2 : homeTicketCount
+                      setCartMessage('')
+                      setPendingCartItem({
+                        itemType: 'service',
+                        itemId: selectedTrip.id,
+                        name: selectedTrip.title,
+                        priceCop: selectedTrip.priceCop,
+                        planType: selectedPlan,
+                        quantity,
+                      })
+                    }}
+                  >
+                    Agregar plan al carrito
+                  </button>
+                </>
+              ) : (
+                <p className="mt-4 text-sm font-semibold text-gray-600">
+                  Este servicio requiere cotización. <Link className="text-brand-forest underline" to="/contacto">Contáctanos</Link>
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
       <ConfirmDialog
         open={Boolean(pendingCartItem)}
         title="¿Agregar este servicio al carrito?"
@@ -277,6 +326,7 @@ const Servicios = () => {
           setCartMessage(
             `${pendingCartItem.name} se agregó correctamente al carrito con el plan ${pendingCartItem.planType === 'couple' ? 'pareja' : 'hogar'}.`,
           )
+          setSelectedTrip(null)
         }}
         onCancel={() => setPendingCartItem(null)}
       />
