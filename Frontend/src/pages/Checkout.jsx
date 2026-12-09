@@ -61,12 +61,13 @@ const Checkout = () => {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState('card')
+  const [redirecting, setRedirecting] = useState(false)
   const needsShipping = items.some((item) => item.itemType === 'product')
 
   useEffect(() => {
     if (!user) navigate('/login', { replace: true, state: { from: '/checkout' } })
-    else if (!items.length) navigate('/carrito', { replace: true })
-  }, [items.length, navigate, user])
+    else if (!items.length && !redirecting) navigate('/carrito', { replace: true })
+  }, [items.length, navigate, redirecting, user])
 
   if (!user || !items.length) return null
 
@@ -99,6 +100,7 @@ const Checkout = () => {
         method: 'POST',
         body: JSON.stringify({ orderId: nextOrderId }),
       })
+      setRedirecting(true)
       clearCart()
       if (payment.simulated) {
         navigate(`/pago/resultado?reference=${encodeURIComponent(payment.reference)}&simulated=true&method=${paymentMethod}`)
