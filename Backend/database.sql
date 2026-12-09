@@ -1,4 +1,6 @@
 --  crear la tabla de usuarios en SQLite.
+DROP TABLE IF EXISTS products;
+
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   first_name TEXT NOT NULL,
@@ -64,19 +66,6 @@ CREATE TABLE IF NOT EXISTS user_service_permissions (
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
-CREATE TABLE IF NOT EXISTS products (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  category TEXT NOT NULL,
-  description TEXT NOT NULL,
-  price_cop INTEGER NOT NULL CHECK (price_cop > 0),
-  stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
-  image_index INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   reference TEXT NOT NULL UNIQUE,
@@ -105,7 +94,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL,
-  item_type TEXT NOT NULL CHECK (item_type IN ('product', 'service')),
+  item_type TEXT NOT NULL CHECK (item_type = 'service'),
   item_id INTEGER NOT NULL,
   item_name TEXT NOT NULL,
   unit_price_cop INTEGER NOT NULL,
@@ -128,7 +117,6 @@ CREATE TABLE IF NOT EXISTS payments (
   FOREIGN KEY (order_id) REFERENCES orders(id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_products_active_category ON products (active, category);
 CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders (user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_status_payment ON orders (status, payment_status);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);

@@ -741,24 +741,6 @@ class ServiceRequest(BaseModel):
         return value
 
 
-class ProductRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    category: str = Field(min_length=2, max_length=60)
-    description: str = Field(min_length=10, max_length=1500)
-    priceCop: int = Field(gt=0, le=1_000_000_000)
-    stock: int = Field(ge=0, le=1_000_000)
-    imageIndex: int = Field(ge=0, le=9)
-    active: bool = True
-
-    @field_validator("name", "category", "description")
-    @classmethod
-    def normalize_product_text(cls, value):
-        value = " ".join(value.split())
-        if not value:
-            raise ValueError("El campo no puede estar vacío")
-        return value
-
-
 class OrderItemRequest(BaseModel):
     itemType: Literal["service"]
     itemId: int = Field(gt=0)
@@ -911,22 +893,7 @@ def startup():
         )
         """
     )
-    connection.execute(
-        f"""
-        CREATE TABLE IF NOT EXISTS products (
-            id {id_column},
-            name TEXT NOT NULL,
-            category TEXT NOT NULL,
-            description TEXT NOT NULL,
-            price_cop BIGINT NOT NULL,
-            stock INTEGER NOT NULL DEFAULT 0,
-            image_index INTEGER NOT NULL DEFAULT 0,
-            active {active_column},
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )
-        """
-    )
+    connection.execute("DROP TABLE IF EXISTS products")
     connection.execute(
         f"""
         CREATE TABLE IF NOT EXISTS orders (
@@ -1031,7 +998,6 @@ def startup():
         "CREATE INDEX IF NOT EXISTS idx_password_reset_user_created "
         "ON password_reset_tokens (user_id, created_at)"
     )
-    connection.execute("CREATE INDEX IF NOT EXISTS idx_products_active_category ON products (active, category)")
     connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders (user_id, created_at)")
     connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_status_payment ON orders (status, payment_status)")
     connection.execute("CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id)")
@@ -1394,151 +1360,6 @@ def parse_service_price(price, require_valid=False):
     return amount
 
 
-def product_to_dict(row):
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "category": row["category"],
-        "description": row["description"],
-        "priceCop": row["price_cop"],
-        "stock": row["stock"],
-        "imageIndex": row["image_index"],
-        "active": bool(row["active"]),
-    }
-
-
-@app.get("/products")
-def list_products(q: str | None = None, category: str | None = None):
-    connection = get_database()
-    expire_pending_reservations(connection)
-    rows = connection.execute(
-        "SELECT id, name, category, description, price_cop, stock, image_index, active "
-        "FROM products WHERE active = TRUE ORDER BY id"
-    ).fetchall()
-    connection.close()
-    products = [product_to_dict(row) for row in rows]
-    if category and category.strip().lower() != "todas":
-        products = [
-            item for item in products
-            if item["category"].lower() == category.strip().lower()
-        ]
-    if q and q.strip():
-        term = q.strip().casefold()
-        products = [
-            item for item in products
-            if term in item["name"].casefold()
-            or term in item["description"].casefold()
-            or term in item["category"].casefold()
-        ]
-    return products
-
-
-@app.get("/products/{product_id}")
-def get_product(product_id: int):
-    connection = get_database()
-    row = connection.execute(
-        """
-        SELECT id, name, category, description, price_cop, stock, image_index, active
-        FROM products WHERE id = ? AND active = TRUE
-        """,
-        (product_id,),
-    ).fetchone()
-    connection.close()
-    if not row:
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-    return product_to_dict(row)
-
-
-@app.get("/admin/products")
-def admin_list_products(user=Depends(require_admin)):
-    connection = get_database()
-    rows = connection.execute(
-        """
-        SELECT id, name, category, description, price_cop, stock, image_index, active
-        FROM products ORDER BY id
-        """
-    ).fetchall()
-    connection.close()
-    return [product_to_dict(row) for row in rows]
-
-
-@app.post("/products")
-def create_product(data: ProductRequest, user=Depends(require_admin)):
-    now = datetime.now(timezone.utc).isoformat()
-    connection = get_database()
-    query = """
-        INSERT INTO products
-        (name, category, description, price_cop, stock, image_index, active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """
-    if DATABASE_URL:
-        query += " RETURNING id"
-    result = connection.execute(
-        query,
-        (
-            data.name,
-            data.category,
-            data.description,
-            data.priceCop,
-            data.stock,
-            data.imageIndex,
-            data.active,
-            now,
-            now,
-        ),
-    )
-    connection.commit()
-    product_id = result.fetchone()["id"] if DATABASE_URL else result.lastrowid
-    connection.close()
-    return {"id": product_id, "message": "Producto creado"}
-
-
-@app.patch("/products/{product_id}")
-def update_product(product_id: int, data: ProductRequest, user=Depends(require_admin)):
-    connection = get_database()
-    result = connection.execute(
-        """
-        UPDATE products
-        SET name = ?, category = ?, description = ?, price_cop = ?, stock = ?,
-            image_index = ?, active = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (
-            data.name,
-            data.category,
-            data.description,
-            data.priceCop,
-            data.stock,
-            data.imageIndex,
-            data.active,
-            datetime.now(timezone.utc).isoformat(),
-            product_id,
-        ),
-    )
-    connection.commit()
-    connection.close()
-    if not result.rowcount:
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-    return {"message": "Producto actualizado"}
-
-
-@app.delete("/products/{product_id}")
-def deactivate_product(product_id: int, user=Depends(require_admin)):
-    connection = get_database()
-    result = connection.execute(
-        """
-        UPDATE products SET active = FALSE, updated_at = ?
-        WHERE id = ? AND active = TRUE
-        """,
-        (datetime.now(timezone.utc).isoformat(), product_id),
-    )
-    connection.commit()
-    connection.close()
-    if not result.rowcount:
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-    return {"message": "Producto desactivado"}
-
-
 @app.get("/services/{service_id}")
 def get_service(service_id: int):
     connection = get_database()
@@ -1621,17 +1442,6 @@ def order_to_dict(connection, row, include_customer=False):
 def release_order_inventory(connection, order, payment_status="CANCELLED"):
     if order["payment_status"] == "APPROVED":
         return
-    if order["inventory_reserved"]:
-        rows = connection.execute(
-            "SELECT item_id, quantity FROM order_items "
-            "WHERE order_id = ? AND item_type = 'product'",
-            (order["id"],),
-        ).fetchall()
-        for row in rows:
-            connection.execute(
-                "UPDATE products SET stock = stock + ?, updated_at = ? WHERE id = ?",
-                (row["quantity"], datetime.now(timezone.utc).isoformat(), row["item_id"]),
-            )
     now = datetime.now(timezone.utc).isoformat()
     connection.execute(
         """
@@ -1900,6 +1710,56 @@ def admin_order_report(dateFrom: str | None = None, dateTo: str | None = None, u
         if (not dateFrom or row["created_at"][:10] >= dateFrom)
         and (not dateTo or row["created_at"][:10] <= dateTo)
     ]
+    top_services = connection.execute(
+        """
+        SELECT oi.item_id AS service_id,
+            COALESCE(services.title, oi.item_name) AS service_name,
+            SUM(oi.quantity) AS units_sold,
+            COUNT(DISTINCT oi.order_id) AS orders,
+            SUM(oi.unit_price_cop * oi.quantity) AS revenue_cop
+        FROM order_items AS oi
+        JOIN orders AS o ON o.id = oi.order_id
+        LEFT JOIN services ON services.id = oi.item_id
+        WHERE oi.item_type = 'service'
+            AND o.payment_status = 'APPROVED'
+            AND COALESCE(o.payment_provider, '') != 'simulated'
+            AND (? = '' OR substr(o.created_at, 1, 10) >= ?)
+            AND (? = '' OR substr(o.created_at, 1, 10) <= ?)
+        GROUP BY oi.item_id, COALESCE(services.title, oi.item_name)
+        ORDER BY units_sold DESC, revenue_cop DESC, service_name
+        """,
+        (dateFrom or "", dateFrom or "", dateTo or "", dateTo or ""),
+    ).fetchall()
+    plan_sales = connection.execute(
+        """
+        SELECT plan_type, COUNT(*) AS purchases, SUM(quantity) AS tickets_sold,
+            SUM(unit_price_cop * quantity) AS revenue_cop
+        FROM (
+            SELECT oi.quantity, oi.unit_price_cop,
+                CASE
+                    WHEN oi.item_name LIKE '%Plan individual%' THEN 'individual'
+                    WHEN oi.item_name LIKE '%Plan pareja%' THEN 'couple'
+                    WHEN oi.item_name LIKE '%Plan hogar%' THEN 'home'
+                END AS plan_type
+            FROM order_items AS oi
+            JOIN orders AS o ON o.id = oi.order_id
+            WHERE oi.item_type = 'service'
+                AND o.payment_status = 'APPROVED'
+                AND COALESCE(o.payment_provider, '') != 'simulated'
+                AND (? = '' OR substr(o.created_at, 1, 10) >= ?)
+                AND (? = '' OR substr(o.created_at, 1, 10) <= ?)
+        ) AS service_plan_sales
+        WHERE plan_type IS NOT NULL
+        GROUP BY plan_type
+        ORDER BY purchases DESC, plan_type
+        """,
+        (dateFrom or "", dateFrom or "", dateTo or "", dateTo or ""),
+    ).fetchall()
+    plan_names = {
+        "individual": "Plan individual",
+        "couple": "Plan pareja",
+        "home": "Plan hogar",
+    }
     report = {
         "orders": len(filtered),
         "paidOrders": sum(1 for row in filtered if row["payment_status"] == "APPROVED"),
@@ -1911,6 +1771,27 @@ def admin_order_report(dateFrom: str | None = None, dateTo: str | None = None, u
         "pendingPayments": sum(
             1 for row in filtered if row["payment_status"] == "PENDING"
         ),
+        "serviceTicketsSold": sum(row["units_sold"] for row in top_services),
+        "topServices": [
+            {
+                "serviceId": row["service_id"],
+                "name": row["service_name"],
+                "unitsSold": row["units_sold"],
+                "orders": row["orders"],
+                "revenueCop": row["revenue_cop"],
+            }
+            for row in top_services[:10]
+        ],
+        "topPlans": [
+            {
+                "planType": row["plan_type"],
+                "name": plan_names[row["plan_type"]],
+                "purchases": row["purchases"],
+                "ticketsSold": row["tickets_sold"],
+                "revenueCop": row["revenue_cop"],
+            }
+            for row in plan_sales
+        ],
     }
     connection.close()
     return report
@@ -2022,6 +1903,13 @@ def start_payment(data: PaymentRequest, user=Depends(current_user)):
     if order["status"] == "cancelled":
         connection.close()
         raise HTTPException(status_code=409, detail="Este pedido fue cancelado")
+    unsupported_item = connection.execute(
+        "SELECT 1 FROM order_items WHERE order_id = ? AND item_type != 'service' LIMIT 1",
+        (order["id"],),
+    ).fetchone()
+    if unsupported_item:
+        connection.close()
+        raise HTTPException(status_code=409, detail="Este pedido ya no se puede pagar en línea.")
     if payment_mode == "wompi" and order["payment_url"] and order["payment_status"] == "PENDING":
         response = {
             "orderId": order["id"],
@@ -2034,25 +1922,6 @@ def start_payment(data: PaymentRequest, user=Depends(current_user)):
     if payment_mode == "simulated":
         now_text = datetime.now(timezone.utc).isoformat()
         try:
-            item_rows = connection.execute(
-                "SELECT item_id, quantity FROM order_items "
-                "WHERE order_id = ? AND item_type = 'product'",
-                (order["id"],),
-            ).fetchall()
-            if not order["inventory_reserved"]:
-                for item in item_rows:
-                    updated = connection.execute(
-                        """
-                        UPDATE products SET stock = stock - ?, updated_at = ?
-                        WHERE id = ? AND active = TRUE AND stock >= ?
-                        """,
-                        (item["quantity"], now_text, item["item_id"], item["quantity"]),
-                    )
-                    if updated.rowcount != 1:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Un producto del pedido se agotó antes de completar el pago",
-                        )
             connection.execute(
                 """
                 UPDATE orders SET payment_status = 'APPROVED', status = 'confirmed',
@@ -2125,30 +1994,7 @@ def start_payment(data: PaymentRequest, user=Depends(current_user)):
             )
 
     try:
-        item_rows = connection.execute(
-            "SELECT item_id, quantity FROM order_items "
-            "WHERE order_id = ? AND item_type = 'product'",
-            (order["id"],),
-        ).fetchall()
         if not order["inventory_reserved"]:
-            for item in item_rows:
-                updated = connection.execute(
-                    """
-                    UPDATE products SET stock = stock - ?, updated_at = ?
-                    WHERE id = ? AND active = TRUE AND stock >= ?
-                    """,
-                    (
-                        item["quantity"],
-                        now.isoformat(),
-                        item["item_id"],
-                        item["quantity"],
-                    ),
-                )
-                if updated.rowcount != 1:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="Un producto del pedido se agotó antes de iniciar el pago",
-                    )
             expires_at = (now + timedelta(minutes=30)).isoformat()
             connection.execute(
                 """

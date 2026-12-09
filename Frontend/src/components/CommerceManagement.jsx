@@ -4,6 +4,11 @@ import ConfirmDialog from './ConfirmDialog'
 
 const fieldClass = 'min-h-10 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-brand-ink outline-none focus:border-brand-moss focus:ring-4 focus:ring-brand-moss/15'
 const buttonClass = 'inline-flex min-h-9 items-center justify-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-brand-forest hover:bg-brand-sage disabled:opacity-50'
+const planColors = {
+  individual: '#214733',
+  couple: '#789875',
+  home: '#d2a653',
+}
 
 const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -105,6 +110,20 @@ const CommerceManagement = () => {
     setAppliedFilters({ orderQuery, orderStatus, dateFrom, dateTo })
     setFilterKey((key) => key + 1)
   }
+
+  const topServices = report?.topServices || []
+  const maxServiceTickets = Math.max(1, ...topServices.map((service) => service.unitsSold))
+  const topPlans = report?.topPlans || []
+  const totalPlanPurchases = topPlans.reduce((total, plan) => total + plan.purchases, 0)
+  const planSegments = topPlans
+    .filter((plan) => plan.purchases > 0)
+    .reduce((segments, plan) => {
+      const start = segments.length ? segments[segments.length - 1].end : 0
+      const end = start + (plan.purchases / totalPlanPurchases) * 100
+      return [...segments, { color: planColors[plan.planType] || '#9ca3af', start, end }]
+    }, [])
+    .map(({ color, start, end }) => `${color} ${start}% ${end}%`)
+  const planPieGradient = `conic-gradient(${planSegments.join(', ')})`
 
   return (
     <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
@@ -229,19 +248,110 @@ const CommerceManagement = () => {
             <button className="inline-flex min-h-10 items-center rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white" type="submit">Actualizar reporte</button>
           </form>
           {report && (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                ['Pedidos', report.orders],
-                ['Pagados', report.paidOrders],
-                ['Ingresos confirmados', formatCop(report.revenueCop)],
-                ['Pagos pendientes', report.pendingPayments],
-              ].map(([label, value]) => (
-                <article className="rounded-xl border border-brand-forest/10 bg-brand-cream/50 p-4" key={label}>
-                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</p>
-                  <p className="mt-2 text-xl font-extrabold text-brand-forest">{value}</p>
-                </article>
-              ))}
-            </div>
+            <>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {[
+                  ['Pedidos', report.orders],
+                  ['Pagados', report.paidOrders],
+                  ['Ingresos confirmados', formatCop(report.revenueCop)],
+                  ['Pagos pendientes', report.pendingPayments],
+                  ['Boletos vendidos', report.serviceTicketsSold ?? 0],
+                ].map(([label, value]) => (
+                  <article className="rounded-xl border border-brand-forest/10 bg-brand-cream/50 p-4" key={label}>
+                    <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{label}</p>
+                    <p className="mt-2 text-xl font-extrabold text-brand-forest">{value}</p>
+                  </article>
+                ))}
+              </div>
+
+              <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              <section className="rounded-xl border border-brand-forest/10 bg-white p-4 sm:p-5" aria-labelledby="top-services-heading">
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wide text-brand-moss">Rendimiento</p>
+                    <h4 id="top-services-heading" className="mt-1 text-lg font-bold text-brand-forest">Servicios más vendidos</h4>
+                  </div>
+                  <p className="text-xs text-gray-500">Ordenados por boletos vendidos · máximo 10</p>
+                </div>
+                {topServices.length ? (
+                  <ol className="mt-5 grid gap-4">
+                    {topServices.map((service, index) => (
+                      <li className="grid gap-1.5" key={service.serviceId}>
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+                          <span className="min-w-0 flex-1 truncate font-semibold text-brand-forest">
+                            <span className="mr-2 text-xs font-bold text-brand-moss">{index + 1}.</span>
+                            {service.name}
+                          </span>
+                          <strong className="text-brand-forest">{service.unitsSold} {service.unitsSold === 1 ? 'boleto' : 'boletos'}</strong>
+                        </div>
+                        <div className="h-3 overflow-hidden rounded-full bg-brand-sage/60" aria-hidden="true">
+                          <div
+                            className="h-full rounded-full bg-brand-forest transition-[width]"
+                            style={{ width: `${Math.max(3, (service.unitsSold / maxServiceTickets) * 100)}%` }}
+                          />
+                        </div>
+                        <p className="text-xs text-gray-500">
+                          {service.orders} {service.orders === 1 ? 'pedido' : 'pedidos'} · {formatCop(service.revenueCop)} en ventas
+                        </p>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-4 rounded-lg bg-brand-cream/60 p-4 text-sm text-gray-600">
+                    Aún no hay ventas confirmadas de servicios para este período.
+                  </p>
+                )}
+              </section>
+              <section className="rounded-xl border border-brand-forest/10 bg-white p-4 sm:p-5" aria-labelledby="top-plans-heading">
+                <div>
+                  <p className="text-xs font-extrabold uppercase tracking-wide text-brand-moss">Preferencias de compra</p>
+                  <h4 id="top-plans-heading" className="mt-1 text-lg font-bold text-brand-forest">Planes más comprados</h4>
+                  <p className="mt-1 text-xs text-gray-500">Distribución por compras de planes · no por boletos</p>
+                </div>
+                {totalPlanPurchases ? (
+                  <div className="mt-5 grid items-center gap-5 sm:grid-cols-[180px_1fr]">
+                    <div
+                      className="relative mx-auto h-44 w-44 rounded-full"
+                      role="img"
+                      aria-label={topPlans.map((plan) => `${plan.name}: ${plan.purchases} compras`).join(', ')}
+                      style={{ background: planPieGradient }}
+                    >
+                      <div className="absolute inset-5 grid content-center justify-items-center rounded-full bg-white text-center shadow-inner">
+                        <strong className="text-2xl text-brand-forest">{totalPlanPurchases}</strong>
+                        <span className="text-xs text-gray-500">planes comprados</span>
+                      </div>
+                    </div>
+                    <ul className="grid gap-3">
+                      {topPlans.map((plan) => (
+                        <li className="flex items-start justify-between gap-3 text-sm" key={plan.planType}>
+                          <span className="flex min-w-0 items-start gap-2">
+                            <span
+                              className="mt-1.5 h-3 w-3 shrink-0 rounded-sm"
+                              style={{ backgroundColor: planColors[plan.planType] || '#9ca3af' }}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              <strong className="block text-brand-forest">{plan.name}</strong>
+                              <span className="text-xs text-gray-500">
+                                {plan.ticketsSold} {plan.ticketsSold === 1 ? 'boleto' : 'boletos'} · {formatCop(plan.revenueCop)}
+                              </span>
+                            </span>
+                          </span>
+                          <strong className="shrink-0 text-brand-forest">
+                            {plan.purchases} {plan.purchases === 1 ? 'compra' : 'compras'}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="mt-4 rounded-lg bg-brand-cream/60 p-4 text-sm text-gray-600">
+                    Aún no hay compras confirmadas de planes para este período.
+                  </p>
+                )}
+              </section>
+              </div>
+            </>
           )}
           <p className="mt-4 text-xs leading-5 text-gray-500">Los pagos simulados se excluyen del total de ingresos; no representan cobros reales.</p>
         </div>

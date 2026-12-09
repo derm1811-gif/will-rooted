@@ -51,14 +51,6 @@ class CommerceTests(unittest.TestCase):
         ).fetchone()
         connection.close()
         self.admin = {"id": -1, "role": "admin"}
-        self.product = main.create_product(main.ProductRequest(
-            name="Producto de prueba",
-            category="Prueba",
-            description="Descripción de producto de prueba.",
-            priceCop=12500,
-            stock=5,
-            imageIndex=0,
-        ), self.admin)
         self.service = main.create_service(main.ServiceRequest(
             destination="Destino de prueba",
             category="Naturaleza",
@@ -69,56 +61,7 @@ class CommerceTests(unittest.TestCase):
             imageIndex=0,
         ), self.admin)
 
-    def create_order(self, quantity=2):
-        connection = main.get_database()
-        now = main.datetime.now(main.timezone.utc).isoformat()
-        reference = f"WR-TEST-{main.uuid.uuid4().hex}"
-        result = connection.execute(
-            """
-            INSERT INTO orders
-            (reference, user_id, customer_name, customer_email, customer_phone,
-             delivery_address, city, department, subtotal_cop, shipping_cop,
-             total_cop, status, payment_status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'PENDING', ?, ?)
-            """,
-            (
-                reference,
-                self.user["id"],
-                "Ana Cliente",
-                "client@example.test",
-                "3001234567",
-                "Carrera 10 # 20-30",
-                "Bogotá",
-                "Cundinamarca",
-                12500 * quantity,
-                12500 * quantity,
-                now,
-                now,
-            ),
-        )
-        order_id = result.lastrowid
-        connection.execute(
-            """
-            INSERT INTO order_items
-            (order_id, item_type, item_id, item_name, unit_price_cop, quantity, created_at)
-            VALUES (?, 'product', ?, ?, ?, ?, ?)
-            """,
-            (
-                order_id,
-                self.product["id"],
-                "Producto de prueba",
-                12500,
-                quantity,
-                now,
-            ),
-        )
-        connection.commit()
-        order = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
-        response = main.order_to_dict(connection, order, include_customer=True)
-        connection.close()
-        return response
-
-    def create_service_order(self, plan_type="couple", quantity=2):
+    def create_service_order(self, plan_type="couple", quantity=2, service_id=None):
         return main.create_order(
             main.OrderCreateRequest(
                 customerName="Ana Cliente",
@@ -127,7 +70,7 @@ class CommerceTests(unittest.TestCase):
                 items=[
                     {
                         "itemType": "service",
-                        "itemId": self.service["id"],
+                        "itemId": service_id or self.service["id"],
                         "quantity": quantity,
                         "planType": plan_type,
                     },
@@ -143,14 +86,14 @@ class CommerceTests(unittest.TestCase):
         }).encode()
         return patch.object(main, "urlopen", return_value=response)
 
-    def start_payment(self, order_id):
-        with self.mock_wompi_response():
+    def start_payment(self, order_id, link_id="link-test-123"):
+        with self.mock_wompi_response(link_id):
             return main.start_payment(main.PaymentRequest(orderId=order_id), self.user)
 
-    def signed_event(self, link_id, status, amount_in_cents):
+    def signed_event(self, link_id, status, amount_in_cents, transaction_id="transaction-test-1"):
         data = {
             "transaction": {
-                "id": "transaction-test-1",
+                "id": transaction_id,
                 "status": status,
                 "currency": "COP",
                 "amount_in_cents": amount_in_cents,
@@ -194,30 +137,17 @@ class CommerceTests(unittest.TestCase):
 
         return asyncio.run(main.wompi_webhook(FastAPIRequest(scope, receive)))
 
-    def product_stock(self):
-        connection = main.get_database()
-        row = connection.execute(
-            "SELECT stock FROM products WHERE id = ?",
-            (self.product["id"],),
-        ).fetchone()
-        connection.close()
-        return row["stock"]
-
-    def test_legacy_product_order_payment_reserves_stock_once(self):
-        order = self.create_order()
-        self.assertEqual(order["totalCop"], 25000)
-        self.assertEqual(self.product_stock(), 5)
-
+    def test_service_payment_link_can_be_reused(self):
+        order = self.create_service_order()
+        self.assertEqual(order["totalCop"], 180000)
         payment = self.start_payment(order["id"])
         self.assertEqual(payment["paymentUrl"], "https://checkout.wompi.co/l/link-test-123")
-        self.assertEqual(self.product_stock(), 3)
 
         repeated_payment = self.start_payment(order["id"])
         self.assertEqual(repeated_payment["paymentUrl"], payment["paymentUrl"])
-        self.assertEqual(self.product_stock(), 3)
 
     def test_simulated_payment_approves_order_without_wompi_and_excludes_revenue(self):
-        order = self.create_order()
+        order = self.create_service_order()
         with patch.dict(os.environ, {"PAYMENT_MODE": "simulated"}):
             payment = main.start_payment(main.PaymentRequest(orderId=order["id"]), self.user)
 
@@ -225,8 +155,6 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(payment["paymentStatus"], "APPROVED")
         self.assertEqual(payment["paymentProvider"], "simulated")
         self.assertNotIn("paymentUrl", payment)
-        self.assertEqual(self.product_stock(), 3)
-
         connection = main.get_database()
         saved = connection.execute(
             "SELECT status, payment_status, payment_provider FROM orders WHERE id = ?",
@@ -240,6 +168,9 @@ class CommerceTests(unittest.TestCase):
         report = main.admin_order_report(user=self.admin)
         self.assertEqual(report["paidOrders"], 1)
         self.assertEqual(report["revenueCop"], 0)
+        self.assertEqual(report["serviceTicketsSold"], 0)
+        self.assertEqual(report["topServices"], [])
+        self.assertEqual(report["topPlans"], [])
 
         with patch.dict(os.environ, {"PAYMENT_MODE": "simulated"}):
             with self.assertRaises(main.HTTPException) as error:
@@ -247,14 +178,14 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
 
     def test_approved_webhook_confirms_order_and_is_idempotent(self):
-        order = self.create_order()
+        order = self.create_service_order()
         self.start_payment(order["id"])
-        event = self.signed_event("link-test-123", "APPROVED", 2500000)
+        event = self.signed_event("link-test-123", "APPROVED", 18000000)
 
         result = self.send_webhook(event)
         self.assertEqual(result["message"], "Evento de Wompi procesado")
         self.send_webhook(event)
-        self.send_webhook(self.signed_event("link-test-123", "DECLINED", 2500000))
+        self.send_webhook(self.signed_event("link-test-123", "DECLINED", 18000000))
 
         connection = main.get_database()
         saved = connection.execute(
@@ -269,18 +200,38 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(saved["status"], "confirmed")
         self.assertEqual(saved["payment_status"], "APPROVED")
         self.assertEqual(payment["status"], "APPROVED")
-        self.assertEqual(self.product_stock(), 3)
+        report = main.admin_order_report(user=self.admin)
+        self.assertEqual(report["serviceTicketsSold"], 2)
+        self.assertEqual(
+            report["topServices"],
+            [{
+                "serviceId": self.service["id"],
+                "name": "Experiencia de prueba",
+                "unitsSold": 2,
+                "orders": 1,
+                "revenueCop": 180000,
+            }],
+        )
+        self.assertEqual(
+            report["topPlans"],
+            [{
+                "planType": "couple",
+                "name": "Plan pareja",
+                "purchases": 1,
+                "ticketsSold": 2,
+                "revenueCop": 180000,
+            }],
+        )
 
-    def test_invalid_webhook_signature_does_not_change_stock_or_order(self):
-        order = self.create_order()
+    def test_invalid_webhook_signature_does_not_change_order(self):
+        order = self.create_service_order()
         self.start_payment(order["id"])
-        event = self.signed_event("link-test-123", "APPROVED", 2500000)
+        event = self.signed_event("link-test-123", "APPROVED", 18000000)
         event["signature"]["checksum"] = "0" * 64
 
         with self.assertRaises(main.HTTPException) as error:
             self.send_webhook(event)
         self.assertEqual(error.exception.status_code, 401)
-        self.assertEqual(self.product_stock(), 3)
 
         connection = main.get_database()
         saved = connection.execute(
@@ -290,10 +241,10 @@ class CommerceTests(unittest.TestCase):
         connection.close()
         self.assertEqual(saved["payment_status"], "PENDING")
 
-    def test_declined_webhook_releases_stock_once(self):
-        order = self.create_order()
+    def test_declined_webhook_cancels_order_once(self):
+        order = self.create_service_order()
         self.start_payment(order["id"])
-        event = self.signed_event("link-test-123", "DECLINED", 2500000)
+        event = self.signed_event("link-test-123", "DECLINED", 18000000)
 
         self.send_webhook(event)
         self.send_webhook(event)
@@ -307,10 +258,9 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(saved["status"], "cancelled")
         self.assertEqual(saved["payment_status"], "DECLINED")
         self.assertFalse(saved["inventory_reserved"])
-        self.assertEqual(self.product_stock(), 5)
 
     def test_expired_reservation_is_released_before_reusing_payment_link(self):
-        order = self.create_order()
+        order = self.create_service_order()
         self.start_payment(order["id"])
         connection = main.get_database()
         connection.execute(
@@ -323,16 +273,14 @@ class CommerceTests(unittest.TestCase):
         with self.assertRaises(main.HTTPException) as error:
             self.start_payment(order["id"])
         self.assertEqual(error.exception.status_code, 409)
-        self.assertEqual(self.product_stock(), 5)
 
-    def test_wompi_connection_failure_releases_inventory(self):
-        order = self.create_order()
+    def test_wompi_connection_failure_cancels_the_order(self):
+        order = self.create_service_order()
         with patch.object(main, "urlopen", side_effect=URLError("offline")):
             with self.assertRaises(main.HTTPException) as error:
                 main.start_payment(main.PaymentRequest(orderId=order["id"]), self.user)
 
         self.assertEqual(error.exception.status_code, 502)
-        self.assertEqual(self.product_stock(), 5)
         connection = main.get_database()
         saved = connection.execute(
             "SELECT payment_status, status FROM orders WHERE id = ?",
@@ -343,14 +291,13 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(saved["status"], "cancelled")
 
     def test_webhook_rejects_a_mismatched_amount(self):
-        order = self.create_order()
+        order = self.create_service_order()
         self.start_payment(order["id"])
         event = self.signed_event("link-test-123", "APPROVED", 1)
 
         with self.assertRaises(main.HTTPException) as error:
             self.send_webhook(event)
         self.assertEqual(error.exception.status_code, 400)
-        self.assertEqual(self.product_stock(), 3)
 
     def test_service_without_numeric_price_stays_visible_but_cannot_be_purchased(self):
         created = main.create_service(main.ServiceRequest(
@@ -403,8 +350,6 @@ class CommerceTests(unittest.TestCase):
 
     def test_service_plans_enforce_ticket_counts_and_categories_are_normalized(self):
         with self.assertRaises(ValueError):
-            main.OrderItemRequest(itemType="product", itemId=self.product["id"], quantity=1)
-        with self.assertRaises(ValueError):
             main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=1, planType="couple")
         with self.assertRaises(ValueError):
             main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=2, planType="individual")
@@ -431,6 +376,62 @@ class CommerceTests(unittest.TestCase):
         )
         self.assertEqual(river.category, "Río")
         self.assertEqual(cancun.category, "Costa")
+
+    def test_sales_report_ranks_paid_services_and_applies_date_filters(self):
+        another_service = main.create_service(main.ServiceRequest(
+            destination="Otro destino",
+            category="Naturaleza",
+            title="Aventura de prueba",
+            description="Una aventura de naturaleza para validar el reporte.",
+            duration="3 días",
+            price="$50.000 COP",
+            imageIndex=1,
+        ), self.admin)
+        first_order = self.create_service_order()
+        self.start_payment(first_order["id"])
+        self.send_webhook(self.signed_event("link-test-123", "APPROVED", 18000000))
+        second_order = self.create_service_order("home", 3, another_service["id"])
+        self.start_payment(second_order["id"], "another-link")
+        event = self.signed_event(
+            "another-link",
+            "APPROVED",
+            10500000,
+            transaction_id="transaction-test-2",
+        )
+        self.send_webhook(event)
+
+        report = main.admin_order_report(user=self.admin)
+        self.assertEqual(report["serviceTicketsSold"], 5)
+        self.assertEqual(
+            [service["name"] for service in report["topServices"]],
+            ["Aventura de prueba", "Experiencia de prueba"],
+        )
+        self.assertEqual(report["topServices"][0]["revenueCop"], 105000)
+        plans_by_type = {plan["planType"]: plan for plan in report["topPlans"]}
+        self.assertEqual(plans_by_type["home"]["purchases"], 1)
+        self.assertEqual(plans_by_type["home"]["ticketsSold"], 3)
+        self.assertEqual(plans_by_type["couple"]["purchases"], 1)
+        self.assertEqual(plans_by_type["couple"]["ticketsSold"], 2)
+        filtered = main.admin_order_report(dateFrom="9999-12-31", user=self.admin)
+        self.assertEqual(filtered["topServices"], [])
+        self.assertEqual(filtered["serviceTicketsSold"], 0)
+        self.assertEqual(filtered["topPlans"], [])
+
+    def test_startup_removes_legacy_product_inventory(self):
+        connection = main.get_database()
+        connection.execute("CREATE TABLE products (id INTEGER PRIMARY KEY, stock INTEGER NOT NULL)")
+        connection.execute("INSERT INTO products (stock) VALUES (4)")
+        connection.commit()
+        connection.close()
+
+        main.startup()
+
+        connection = main.get_database()
+        table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+        ).fetchone()
+        connection.close()
+        self.assertIsNone(table)
 
     def test_startup_normalizes_existing_river_and_cancun_categories(self):
         connection = main.get_database()

@@ -433,7 +433,7 @@ const AdminDashboard = () => {
     users: ['Usuarios', 'Busca, edita, activa y administra los roles de las cuentas.'],
     roles: ['Roles y permisos', 'Consulta el alcance de cada rol y asigna roles desde la edición de una cuenta.'],
     services: ['Servicios', 'Administra los servicios y experiencias publicados en el sitio.'],
-    commerce: ['Productos y pedidos', 'Administra el catálogo, las compras y los ingresos confirmados.'],
+    commerce: ['Pedidos y ventas', 'Administra los pedidos y revisa los ingresos confirmados.'],
   }
   const [sectionTitle, sectionDescription] = sectionTitles[activeSection]
 
@@ -527,7 +527,7 @@ const AdminDashboard = () => {
             <span aria-hidden="true">✦</span> Servicios
           </button>
           <button type="button" aria-pressed={activeSection === 'commerce'} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold transition ${activeSection === 'commerce' ? 'bg-brand-sage text-brand-forest' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => selectSection('commerce')}>
-            <span aria-hidden="true">▣</span> Productos y pedidos
+            <span aria-hidden="true">▣</span> Pedidos y ventas
           </button>
           <button type="button" aria-pressed={activeSection === 'roles'} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold transition ${activeSection === 'roles' ? 'bg-brand-sage text-brand-forest' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => selectSection('roles')}>
             <span aria-hidden="true">⚙</span> Roles y permisos

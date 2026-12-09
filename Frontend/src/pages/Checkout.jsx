@@ -150,7 +150,7 @@ const Checkout = () => {
 
           <fieldset className="mt-6 border-t border-gray-100 pt-5">
             <legend className="text-lg font-bold text-brand-forest">Método de pago</legend>
-            <p className="mt-1 text-sm text-gray-600">Elige una opción para completar la demostración.</p>
+            <p className="mt-1 text-sm text-gray-600">Elige un método de pago para continuar.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {paymentMethods.map((method) => (
                 <label
@@ -187,10 +187,10 @@ const Checkout = () => {
             </div>
           )}
           <button className="mt-6 min-h-11 w-full rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white hover:bg-brand-forest-dark disabled:cursor-wait disabled:opacity-60 sm:w-auto" type="submit" disabled={busy}>
-            {busy ? 'Procesando pago de prueba…' : `Pagar ${formatCop(subtotal)}`}
+            {busy ? 'Procesando pago…' : `Pagar ${formatCop(subtotal)}`}
           </button>
           <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-            Demostración visual: el pago se aprobará de prueba. No se conectará a bancos ni se realizará ningún cobro real.
+            Modo de prueba: no se realizará ningún cargo.
           </p>
         </form>
 

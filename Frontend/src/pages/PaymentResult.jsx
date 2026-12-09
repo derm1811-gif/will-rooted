@@ -89,16 +89,16 @@ const PaymentResult = () => {
         <h1 className="mt-4 text-2xl font-extrabold text-brand-forest">{loading ? 'Consultando pedido…' : statusText}</h1>
         {error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
         {!reference && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">No encontramos la referencia del pedido en la respuesta del proveedor.</p>}
-        {simulated && !order && !loading && <p className="mt-3 text-sm text-amber-900">No se pudo confirmar la simulación. Revisa el estado del pedido.</p>}
+        {simulated && !order && !loading && <p className="mt-3 text-sm text-amber-900">No se pudo confirmar el estado del pago. Revisa el estado del pedido.</p>}
         {order && (
           <div className="mt-5 rounded-xl bg-brand-cream/70 p-4 text-left">
             <p className="text-sm text-gray-600">Referencia <strong className="text-brand-forest">{order.reference}</strong></p>
             <p className="mt-2 text-sm text-gray-600">Estado del pedido <strong className="text-brand-forest">{orderStatusLabel(order.status)}</strong></p>
             <p className="mt-2 text-sm text-gray-600">Total <strong className="text-brand-forest">{formatCop(order.totalCop)}</strong></p>
-            {simulated && method && <p className="mt-2 text-sm text-gray-600">Método de prueba <strong className="text-brand-forest">{method}</strong></p>}
+            {simulated && method && <p className="mt-2 text-sm text-gray-600">Método de pago <strong className="text-brand-forest">{method}</strong></p>}
             {order.paymentProvider === 'simulated' && (
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                Pago de demostración: no se realizó ningún cobro real.
+                Modo de prueba: no se realizó ningún cargo.
               </p>
             )}
             {order.paymentStatus === 'APPROVED' && order.status === 'cancelled' && (
