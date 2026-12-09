@@ -67,7 +67,7 @@ const PaymentResult = () => {
   }
 
   const statusText = order?.paymentStatus === 'APPROVED'
-    ? (order.paymentProvider === 'simulated' ? 'Pago simulado realizado' : 'Pago confirmado')
+    ? (simulated || order.paymentProvider === 'simulated' ? 'Pago exitoso' : 'Pago confirmado')
     : ['DECLINED', 'ERROR', 'CANCELLED'].includes(order?.paymentStatus)
       ? 'El pago no fue aprobado'
       : 'Pago pendiente de confirmación'
