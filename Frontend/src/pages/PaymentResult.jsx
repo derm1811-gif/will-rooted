@@ -18,10 +18,18 @@ const orderStatusLabel = (status) => ({
   cancelled: 'Cancelado',
 }[status] || status)
 
+const paymentMethodLabel = (method) => ({
+  card: 'Tarjeta débito o crédito',
+  pse: 'PSE',
+  nequi: 'Nequi',
+  daviplata: 'DaviPlata',
+}[method] || '')
+
 const PaymentResult = () => {
   const [searchParams] = useSearchParams()
   const reference = searchParams.get('reference') || ''
   const simulated = searchParams.get('simulated') === 'true'
+  const method = paymentMethodLabel(searchParams.get('method'))
   const { user } = useAuth()
   const [order, setOrder] = useState(null)
   const [error, setError] = useState('')
@@ -87,6 +95,7 @@ const PaymentResult = () => {
             <p className="text-sm text-gray-600">Referencia <strong className="text-brand-forest">{order.reference}</strong></p>
             <p className="mt-2 text-sm text-gray-600">Estado del pedido <strong className="text-brand-forest">{orderStatusLabel(order.status)}</strong></p>
             <p className="mt-2 text-sm text-gray-600">Total <strong className="text-brand-forest">{formatCop(order.totalCop)}</strong></p>
+            {simulated && method && <p className="mt-2 text-sm text-gray-600">Método de prueba <strong className="text-brand-forest">{method}</strong></p>}
             {order.paymentProvider === 'simulated' && (
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 Pago de demostración: no se realizó ningún cobro real.

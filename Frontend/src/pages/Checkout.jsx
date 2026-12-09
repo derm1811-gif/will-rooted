@@ -10,6 +10,41 @@ const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 0,
 }).format(amount)
 
+const paymentMethods = [
+  { id: 'card', name: 'Tarjeta débito o crédito', logos: ['VISA', 'mastercard'] },
+  { id: 'pse', name: 'PSE', logos: ['PSE'] },
+  { id: 'nequi', name: 'Nequi', logos: ['Nequi'] },
+  { id: 'daviplata', name: 'DaviPlata', logos: ['DaviPlata'] },
+]
+
+const PaymentMethodLogo = ({ name }) => {
+  if (name === 'mastercard') {
+    return (
+      <span className="flex items-center gap-1" aria-label="Mastercard">
+        <svg className="h-6 w-9" viewBox="0 0 36 24" role="img" aria-hidden="true">
+          <circle cx="14" cy="12" r="9" fill="#eb001b" />
+          <circle cx="22" cy="12" r="9" fill="#f79e1b" fillOpacity=".95" />
+        </svg>
+        <span className="sr-only">Mastercard</span>
+      </span>
+    )
+  }
+
+  if (name === 'VISA') {
+    return <span className="text-lg font-black italic tracking-tight text-[#1a1f71]">VISA</span>
+  }
+
+  if (name === 'PSE') {
+    return <span className="rounded-md bg-[#f4f7fb] px-2 py-1 text-sm font-black tracking-wide text-[#1768a8]">PSE</span>
+  }
+
+  if (name === 'Nequi') {
+    return <span className="rounded-md bg-[#fce8f4] px-2 py-1 text-sm font-extrabold tracking-tight text-[#da0081]">Nequi</span>
+  }
+
+  return <span className="rounded-md bg-[#fff0f3] px-2 py-1 text-xs font-extrabold tracking-tight text-[#d82345]">DaviPlata</span>
+}
+
 const Checkout = () => {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -25,6 +60,7 @@ const Checkout = () => {
   const [orderId, setOrderId] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [paymentMethod, setPaymentMethod] = useState('card')
   const needsShipping = items.some((item) => item.itemType === 'product')
 
   useEffect(() => {
@@ -65,7 +101,7 @@ const Checkout = () => {
       })
       clearCart()
       if (payment.simulated) {
-        navigate(`/pago/resultado?reference=${encodeURIComponent(payment.reference)}&simulated=true`)
+        navigate(`/pago/resultado?reference=${encodeURIComponent(payment.reference)}&simulated=true&method=${paymentMethod}`)
       } else {
         window.location.assign(payment.paymentUrl)
       }
@@ -133,6 +169,38 @@ const Checkout = () => {
             </section>
           )}
 
+          <fieldset className="mt-6 border-t border-gray-100 pt-5">
+            <legend className="text-lg font-bold text-brand-forest">Método de pago</legend>
+            <p className="mt-1 text-sm text-gray-600">Elige una opción para completar la demostración.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {paymentMethods.map((method) => (
+                <label
+                  className={`flex min-h-20 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                    paymentMethod === method.id
+                      ? 'border-brand-forest bg-brand-sage/40 ring-2 ring-brand-forest/10'
+                      : 'border-gray-200 hover:border-brand-forest/40'
+                  }`}
+                  key={method.id}
+                >
+                  <span className="flex items-center gap-3">
+                    <input
+                      className="h-4 w-4 accent-brand-forest"
+                      type="radio"
+                      name="paymentMethod"
+                      value={method.id}
+                      checked={paymentMethod === method.id}
+                      onChange={() => setPaymentMethod(method.id)}
+                    />
+                    <span className="text-sm font-bold text-brand-forest">{method.name}</span>
+                  </span>
+                  <span className="flex items-center gap-2" aria-label={`Logo ${method.name}`}>
+                    {method.logos.map((logo) => <PaymentMethodLogo key={logo} name={logo} />)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           {error && (
             <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
               <p>{error}</p>
@@ -140,9 +208,11 @@ const Checkout = () => {
             </div>
           )}
           <button className="mt-6 min-h-11 w-full rounded-lg bg-brand-forest px-4 py-2 text-sm font-bold text-white hover:bg-brand-forest-dark disabled:cursor-wait disabled:opacity-60 sm:w-auto" type="submit" disabled={busy}>
-            {busy ? 'Preparando pago…' : orderId ? 'Reintentar pago' : 'Crear pedido y pagar'}
+            {busy ? 'Procesando pago de prueba…' : `Pagar ${formatCop(subtotal)}`}
           </button>
-          <p className="mt-3 text-xs leading-5 text-gray-500">Este entorno usa pagos simulados: no se realizará ningún cobro real.</p>
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+            Demostración visual: el pago se aprobará de prueba. No se conectará a bancos ni se realizará ningún cobro real.
+          </p>
         </form>
 
         <aside className="h-fit rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">

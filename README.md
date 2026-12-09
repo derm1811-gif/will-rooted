@@ -93,9 +93,9 @@ El panel requiere una sesión de administrador. La API impide desactivar o elimi
 
 Los productos y servicios se pueden agregar al carrito. Para crear un pedido es necesario iniciar sesión; el Backend vuelve a consultar los precios y las existencias antes de aceptarlo. El inventario se reserva al iniciar el pago y se libera cuando el proveedor rechaza o vence la transacción. Los reportes solo cuentan pagos confirmados mediante el webhook.
 
-Render usa `PAYMENT_MODE=simulated`: al confirmar un pedido se marca como pagado para demostraciones, sin realizar cobros reales. La página de resultado y el panel administrativo identifican estos pagos como simulados y no los incluyen en los ingresos.
+Render usa `PAYMENT_MODE=simulated` para la demostración visual: el checkout muestra opciones de tarjeta, PSE, Nequi y DaviPlata, y aprueba el pedido de prueba sin conectarse a bancos ni realizar cobros. Los pagos simulados no se incluyen en los ingresos.
 
-Para procesar pagos reales, cambia `PAYMENT_MODE=wompi` y proporciona al proceso del Backend `WOMPI_ENV=sandbox`, `WOMPI_PRIVATE_KEY` y `WOMPI_EVENTS_SECRET`; también debe tener `FRONTEND_URL`. No pegues esas credenciales en el código ni en Git, y no agregues valores a ningún `.env` desde esta guía. En el panel de Wompi registra el webhook:
+La integración Wompi real está disponible para habilitarse por separado. Para pagos productivos, cambia `PAYMENT_MODE=wompi` y `WOMPI_ENV=production` solo después de recibir y configurar credenciales productivas (`WOMPI_PRIVATE_KEY` y `WOMPI_EVENTS_SECRET`); también debe estar configurada `FRONTEND_URL`. No pegues esas credenciales en el código ni en Git. En el panel de Wompi registra el webhook:
 
 ```text
 https://<dominio-del-backend>/payments/wompi/webhook
