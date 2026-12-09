@@ -1,7 +1,12 @@
 import { getAuthToken } from './auth'
 
 // Dirección de la API; puede cambiarse desde el archivo .env.
-export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim()
+const deployedFrontend = typeof window !== 'undefined'
+  && window.location.hostname.endsWith('.onrender.com')
+  && window.location.hostname !== 'will-rooted-1.onrender.com'
+export const API_URL = configuredApiUrl
+  || (deployedFrontend ? 'https://will-rooted-1.onrender.com' : 'http://127.0.0.1:8000')
 
 // Envía peticiones JSON e incluye el token si hay una sesión iniciada.
 export const apiRequest = async (path, options = {}) => {
