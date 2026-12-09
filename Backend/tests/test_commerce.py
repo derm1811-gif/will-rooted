@@ -386,6 +386,11 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
 
     def test_service_plans_apply_server_side_discounts(self):
+        individual = self.create_service_order("individual", 1)
+        self.assertEqual(individual["totalCop"], 100000)
+        self.assertEqual(individual["items"][0]["unitPriceCop"], 100000)
+        self.assertIn("Plan individual", individual["items"][0]["name"])
+
         couple = self.create_service_order("couple", 2)
         self.assertEqual(couple["totalCop"], 180000)
         self.assertEqual(couple["items"][0]["unitPriceCop"], 90000)
@@ -401,6 +406,8 @@ class CommerceTests(unittest.TestCase):
             main.OrderItemRequest(itemType="product", itemId=self.product["id"], quantity=1)
         with self.assertRaises(ValueError):
             main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=1, planType="couple")
+        with self.assertRaises(ValueError):
+            main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=2, planType="individual")
         with self.assertRaises(ValueError):
             main.OrderItemRequest(itemType="service", itemId=self.service["id"], quantity=7, planType="home")
 

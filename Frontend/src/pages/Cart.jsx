@@ -1,6 +1,11 @@
 import { Link } from 'react-router-dom'
 import { useCart } from '../hooks/useCart'
-import { getDiscountedUnitPrice, getPlanDiscount, getPlanTotal } from '../utils/servicePlans'
+import {
+  getDiscountedUnitPrice,
+  getPlanDiscountLabel,
+  getPlanLabel,
+  getPlanTotal,
+} from '../utils/servicePlans'
 
 const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -29,7 +34,7 @@ const Cart = () => {
                   <p className="text-xs font-bold uppercase tracking-wide text-brand-moss">Experiencia</p>
                   <h2 className="mt-1 font-bold text-brand-forest">{item.name}</h2>
                   <p className="mt-1 text-sm font-semibold text-brand-forest">
-                    Plan {item.planType === 'couple' ? 'pareja' : 'hogar'} · {item.quantity} boletos · {getPlanDiscount(item.planType)}% de descuento
+                    Plan {getPlanLabel(item.planType)} · {item.quantity} {item.quantity === 1 ? 'boleto' : 'boletos'} · {getPlanDiscountLabel(item.planType)}
                   </p>
                   <p className="mt-1 text-sm text-gray-600">{formatCop(getDiscountedUnitPrice(item.priceCop, item.planType))} por boleto</p>
                 </div>

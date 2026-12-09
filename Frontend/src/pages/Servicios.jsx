@@ -3,7 +3,11 @@ import { Link } from 'react-router-dom'
 import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
 import { useCart } from '../hooks/useCart'
-import { getDiscountedUnitPrice, getPlanTotal } from '../utils/servicePlans'
+import {
+  getDiscountedUnitPrice,
+  getPlanLabel,
+  getPlanTotal,
+} from '../utils/servicePlans'
 import ConfirmDialog from '../components/ConfirmDialog'
 
 const DISPLAY_LIMIT = 12
@@ -19,7 +23,7 @@ const Servicios = () => {
   const [selectedCategory, setSelectedCategory] = useState('Todas')
   const [selectedTrip, setSelectedTrip] = useState(null)
   const [showAllTrips, setShowAllTrips] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState('couple')
+  const [selectedPlan, setSelectedPlan] = useState('individual')
   const [homeTicketCount, setHomeTicketCount] = useState(3)
   const [pendingCartItem, setPendingCartItem] = useState(null)
   const detailsTriggerRef = useRef(null)
@@ -244,6 +248,19 @@ const Servicios = () => {
                         className="mt-0.5 accent-brand-forest"
                         type="radio"
                         name={`plan-${selectedTrip.id}`}
+                        checked={selectedPlan === 'individual'}
+                        onChange={() => setSelectedPlan('individual')}
+                      />
+                      <span>
+                        <span className="block font-bold text-brand-forest">Plan individual · 1 boleto</span>
+                        <span className="text-gray-600">Sin descuento · {formatCop(getDiscountedUnitPrice(selectedTrip.priceCop, 'individual'))} por boleto</span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-brand-forest/15 bg-white p-3 text-sm">
+                      <input
+                        className="mt-0.5 accent-brand-forest"
+                        type="radio"
+                        name={`plan-${selectedTrip.id}`}
                         checked={selectedPlan === 'couple'}
                         onChange={() => setSelectedPlan('couple')}
                       />
@@ -282,14 +299,14 @@ const Servicios = () => {
                     Total del plan: {formatCop(getPlanTotal(
                       selectedTrip.priceCop,
                       selectedPlan,
-                      selectedPlan === 'couple' ? 2 : homeTicketCount,
+                      selectedPlan === 'couple' ? 2 : selectedPlan === 'home' ? homeTicketCount : 1,
                     ))}
                   </p>
                   <button
                     className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage"
                     type="button"
                     onClick={() => {
-                      const quantity = selectedPlan === 'couple' ? 2 : homeTicketCount
+                      const quantity = selectedPlan === 'couple' ? 2 : selectedPlan === 'home' ? homeTicketCount : 1
                       setCartMessage('')
                       setPendingCartItem({
                         itemType: 'service',
@@ -317,14 +334,14 @@ const Servicios = () => {
         open={Boolean(pendingCartItem)}
         title="¿Agregar este servicio al carrito?"
         message={pendingCartItem
-          ? `${pendingCartItem.name} · Plan ${pendingCartItem.planType === 'couple' ? 'pareja' : 'hogar'} · ${pendingCartItem.quantity} boletos · Total: ${formatCop(getPlanTotal(pendingCartItem.priceCop, pendingCartItem.planType, pendingCartItem.quantity))}.`
+          ? `${pendingCartItem.name} · Plan ${getPlanLabel(pendingCartItem.planType)} · ${pendingCartItem.quantity} ${pendingCartItem.quantity === 1 ? 'boleto' : 'boletos'} · Total: ${formatCop(getPlanTotal(pendingCartItem.priceCop, pendingCartItem.planType, pendingCartItem.quantity))}.`
           : ''}
         confirmLabel="Sí, agregar"
         onConfirm={() => {
           if (!pendingCartItem) return
           addItem(pendingCartItem)
           setCartMessage(
-            `${pendingCartItem.name} se agregó correctamente al carrito con el plan ${pendingCartItem.planType === 'couple' ? 'pareja' : 'hogar'}.`,
+            `${pendingCartItem.name} se agregó correctamente al carrito con el plan ${getPlanLabel(pendingCartItem.planType)}.`,
           )
           setSelectedTrip(null)
         }}

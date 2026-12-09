@@ -15,11 +15,13 @@ const readCart = () => {
         && typeof item.name === 'string'
         && Number.isFinite(item.priceCop)
         && item.priceCop > 0
-        && ['couple', 'home'].includes(item.planType)
+        && ['individual', 'couple', 'home'].includes(item.planType)
         && Number.isInteger(item.quantity)
-        && (item.planType === 'couple'
-          ? item.quantity === 2
-          : item.quantity >= 3 && item.quantity <= 6)
+        && (item.planType === 'individual'
+          ? item.quantity === 1
+          : item.planType === 'couple'
+            ? item.quantity === 2
+            : item.quantity >= 3 && item.quantity <= 6)
       ))
       : []
   } catch {

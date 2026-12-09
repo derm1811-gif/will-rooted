@@ -3,7 +3,12 @@ import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../hooks/useAuth'
 import { useCart } from '../hooks/useCart'
 import { apiRequest } from '../services/api'
-import { getDiscountedUnitPrice, getPlanDiscount, getPlanTotal } from '../utils/servicePlans'
+import {
+  getDiscountedUnitPrice,
+  getPlanDiscountLabel,
+  getPlanLabel,
+  getPlanTotal,
+} from '../utils/servicePlans'
 
 const formatCop = (amount) => new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -195,8 +200,8 @@ const Checkout = () => {
             {items.map((item) => (
               <li className="flex justify-between gap-3 text-sm" key={`${item.itemType}-${item.itemId}-${item.planType}`}>
                 <span className="text-gray-600">
-                  Plan {item.planType === 'couple' ? 'pareja' : 'hogar'} · {item.quantity} × {item.name}
-                  <small className="block">{getPlanDiscount(item.planType)}% de descuento · {formatCop(getDiscountedUnitPrice(item.priceCop, item.planType))} por boleto</small>
+                  Plan {getPlanLabel(item.planType)} · {item.quantity} × {item.name}
+                  <small className="block">{getPlanDiscountLabel(item.planType)} · {formatCop(getDiscountedUnitPrice(item.priceCop, item.planType))} por boleto</small>
                 </span>
                 <span className="font-semibold text-brand-forest">{formatCop(getPlanTotal(item.priceCop, item.planType, item.quantity))}</span>
               </li>

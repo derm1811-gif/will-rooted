@@ -763,11 +763,13 @@ class OrderItemRequest(BaseModel):
     itemType: Literal["service"]
     itemId: int = Field(gt=0)
     quantity: int = Field(ge=1, le=100)
-    planType: Literal["couple", "home"] | None = None
+    planType: Literal["individual", "couple", "home"] | None = None
 
     @model_validator(mode="after")
     def validate_service_plan(self):
         if self.itemType == "service":
+            if self.planType == "individual" and self.quantity != 1:
+                raise ValueError("El plan individual debe incluir exactamente 1 boleto")
             if self.planType == "couple" and self.quantity != 2:
                 raise ValueError("El plan pareja debe incluir exactamente 2 boletos")
             if self.planType == "home" and not 3 <= self.quantity <= 6:
@@ -1679,9 +1681,9 @@ def create_order(data: OrderCreateRequest, user=Depends(current_user)):
             if not row:
                 raise HTTPException(status_code=404, detail="Uno de los servicios ya no está disponible")
             price = parse_service_price(row["price"], require_valid=True)
-            discount = 10 if plan_type == "couple" else 30
+            discount = {"individual": 0, "couple": 10, "home": 30}[plan_type]
             discounted_price = (price * (100 - discount) + 50) // 100
-            plan_name = "pareja" if plan_type == "couple" else "hogar"
+            plan_name = {"individual": "individual", "couple": "pareja", "home": "hogar"}[plan_type]
             resolved_items.append(
                 {
                     "type": "service",
