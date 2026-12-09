@@ -1011,8 +1011,9 @@ def startup():
         """
         UPDATE services SET category = 'Costa'
         WHERE lower(trim(category)) = 'na'
-          AND (lower(destination) LIKE '%cancun%' OR lower(destination) LIKE '%cancún%')
-        """
+          AND (lower(destination) LIKE ? OR lower(destination) LIKE ?)
+        """,
+        ("%cancun%", "%cancún%"),
     )
     connection.execute(
         f"""
