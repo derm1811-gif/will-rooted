@@ -101,7 +101,11 @@ const Profile = () => {
         method: 'POST',
         body: JSON.stringify({ orderId: order.id }),
       })
-      window.location.assign(payment.paymentUrl)
+      if (payment.simulated) {
+        navigate(`/pago/resultado?reference=${encodeURIComponent(payment.reference)}&simulated=true`)
+      } else {
+        window.location.assign(payment.paymentUrl)
+      }
     } catch (error) {
       setPaymentError(error.message)
     } finally {

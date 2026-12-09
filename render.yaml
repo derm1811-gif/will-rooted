@@ -18,6 +18,8 @@ services:
           property: connectionString
       - key: USE_LOCAL_SQLITE
         value: "false"
+      - key: PAYMENT_MODE
+        value: simulated
       - key: FRONTEND_URL
         value: https://${{wild-rooted-frontend.host}}
       - key: ADMIN_EMAIL

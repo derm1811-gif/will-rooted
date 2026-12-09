@@ -325,7 +325,9 @@ const CommerceManagement = () => {
                   </div>
                   <div className="text-right">
                     <p className="font-bold text-brand-forest">{formatCop(order.totalCop)}</p>
-                    <p className="mt-1 text-xs text-gray-600">Pago: {order.paymentStatus} · Pedido: {statusLabel(order.status)}</p>
+                    <p className="mt-1 text-xs text-gray-600">
+                      Pago: {order.paymentStatus}{order.paymentProvider === 'simulated' ? ' (simulado)' : ''} · Pedido: {statusLabel(order.status)}
+                    </p>
                   </div>
                 </div>
                 <ul className="mt-3 grid gap-1 border-t border-gray-100 pt-3 text-sm text-gray-600">
@@ -394,7 +396,7 @@ const CommerceManagement = () => {
               ))}
             </div>
           )}
-          <p className="mt-4 text-xs leading-5 text-gray-500">Los ingresos solo suman pedidos con pago confirmado por Wompi.</p>
+          <p className="mt-4 text-xs leading-5 text-gray-500">Los pagos simulados se excluyen del total de ingresos; no representan cobros reales.</p>
         </div>
       )}
 

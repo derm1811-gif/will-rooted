@@ -1555,6 +1555,7 @@ def order_to_dict(connection, row, include_customer=False):
         "totalCop": row["total_cop"],
         "status": row["status"],
         "paymentStatus": row["payment_status"],
+        "paymentProvider": row["payment_provider"],
         "paymentUrl": row["payment_url"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
@@ -1880,7 +1881,7 @@ def admin_order_report(dateFrom: str | None = None, dateTo: str | None = None, u
     expire_pending_reservations(connection)
     rows = connection.execute(
         """
-        SELECT status, payment_status, total_cop, created_at
+        SELECT status, payment_status, payment_provider, total_cop, created_at
         FROM orders ORDER BY created_at
         """
     ).fetchall()
@@ -1893,7 +1894,9 @@ def admin_order_report(dateFrom: str | None = None, dateTo: str | None = None, u
         "orders": len(filtered),
         "paidOrders": sum(1 for row in filtered if row["payment_status"] == "APPROVED"),
         "revenueCop": sum(
-            row["total_cop"] for row in filtered if row["payment_status"] == "APPROVED"
+            row["total_cop"]
+            for row in filtered
+            if row["payment_status"] == "APPROVED" and row["payment_provider"] != "simulated"
         ),
         "pendingPayments": sum(
             1 for row in filtered if row["payment_status"] == "PENDING"
@@ -1923,6 +1926,13 @@ def get_wompi_settings():
         "api_url": f"https://{host}/v1",
         "expected_event_environment": expected_event_environment,
     }
+
+
+def get_payment_mode():
+    mode = os.getenv("PAYMENT_MODE", "wompi").strip().lower()
+    if mode not in {"wompi", "simulated"}:
+        raise HTTPException(status_code=500, detail="PAYMENT_MODE debe ser wompi o simulated")
+    return mode
 
 
 def create_wompi_payment_link(order, settings):
@@ -1984,6 +1994,7 @@ def create_wompi_payment_link(order, settings):
 
 @app.post("/payments")
 def start_payment(data: PaymentRequest, user=Depends(current_user)):
+    payment_mode = get_payment_mode()
     connection = get_database()
     expire_pending_reservations(connection)
     order_query = "SELECT * FROM orders WHERE id = ? AND user_id = ?"
@@ -2001,7 +2012,7 @@ def start_payment(data: PaymentRequest, user=Depends(current_user)):
     if order["status"] == "cancelled":
         connection.close()
         raise HTTPException(status_code=409, detail="Este pedido fue cancelado")
-    if order["payment_url"] and order["payment_status"] == "PENDING":
+    if payment_mode == "wompi" and order["payment_url"] and order["payment_status"] == "PENDING":
         response = {
             "orderId": order["id"],
             "reference": order["reference"],
@@ -2010,6 +2021,78 @@ def start_payment(data: PaymentRequest, user=Depends(current_user)):
         }
         connection.close()
         return response
+    if payment_mode == "simulated":
+        now_text = datetime.now(timezone.utc).isoformat()
+        try:
+            item_rows = connection.execute(
+                "SELECT item_id, quantity FROM order_items "
+                "WHERE order_id = ? AND item_type = 'product'",
+                (order["id"],),
+            ).fetchall()
+            if not order["inventory_reserved"]:
+                for item in item_rows:
+                    updated = connection.execute(
+                        """
+                        UPDATE products SET stock = stock - ?, updated_at = ?
+                        WHERE id = ? AND active = TRUE AND stock >= ?
+                        """,
+                        (item["quantity"], now_text, item["item_id"], item["quantity"]),
+                    )
+                    if updated.rowcount != 1:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Un producto del pedido se agotó antes de completar el pago",
+                        )
+            connection.execute(
+                """
+                UPDATE orders SET payment_status = 'APPROVED', status = 'confirmed',
+                    payment_provider = 'simulated', payment_link_id = NULL, payment_url = NULL,
+                    inventory_reserved = TRUE, reservation_expires_at = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (now_text, order["id"]),
+            )
+            payment = connection.execute(
+                "SELECT id FROM payments WHERE order_id = ?",
+                (order["id"],),
+            ).fetchone()
+            if payment:
+                connection.execute(
+                    """
+                    UPDATE payments SET provider = 'simulated', provider_link_id = NULL,
+                        provider_transaction_id = NULL, status = 'APPROVED',
+                        amount_in_cents = ?, currency = 'COP', updated_at = ?
+                    WHERE order_id = ?
+                    """,
+                    (order["total_cop"] * 100, now_text, order["id"]),
+                )
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO payments
+                    (order_id, provider, status, amount_in_cents, currency, created_at, updated_at)
+                    VALUES (?, 'simulated', 'APPROVED', ?, 'COP', ?, ?)
+                    """,
+                    (order["id"], order["total_cop"] * 100, now_text, now_text),
+                )
+            connection.commit()
+        except HTTPException:
+            connection.rollback()
+            connection.close()
+            raise
+        except Exception:
+            connection.rollback()
+            logger.exception("No se pudo completar el pago simulado del pedido %s", order["id"])
+            connection.close()
+            raise HTTPException(status_code=500, detail="No se pudo completar el pago simulado") from None
+        connection.close()
+        return {
+            "orderId": order["id"],
+            "reference": order["reference"],
+            "paymentStatus": "APPROVED",
+            "paymentProvider": "simulated",
+            "simulated": True,
+        }
     try:
         settings = get_wompi_settings()
     except HTTPException:
@@ -2165,6 +2248,7 @@ def get_payment_status(order_id: int, user=Depends(current_user)):
         "reference": row["reference"],
         "orderStatus": row["status"],
         "paymentStatus": row["payment_status"],
+        "paymentProvider": row["payment_provider"],
         "paymentUrl": row["payment_url"],
         "totalCop": row["total_cop"],
     }

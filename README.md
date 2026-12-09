@@ -93,13 +93,15 @@ El panel requiere una sesión de administrador. La API impide desactivar o elimi
 
 Los productos y servicios se pueden agregar al carrito. Para crear un pedido es necesario iniciar sesión; el Backend vuelve a consultar los precios y las existencias antes de aceptarlo. El inventario se reserva al iniciar el pago y se libera cuando el proveedor rechaza o vence la transacción. Los reportes solo cuentan pagos confirmados mediante el webhook.
 
-Wompi usa Sandbox por defecto. Para habilitar pagos, proporciona al proceso del Backend `WOMPI_ENV=sandbox`, `WOMPI_PRIVATE_KEY` y `WOMPI_EVENTS_SECRET`; también debe tener `FRONTEND_URL`. No pegues esas credenciales en el código ni en Git, y no agregues valores a ningún `.env` desde esta guía. En el panel de Wompi registra el webhook:
+Render usa `PAYMENT_MODE=simulated`: al confirmar un pedido se marca como pagado para demostraciones, sin realizar cobros reales. La página de resultado y el panel administrativo identifican estos pagos como simulados y no los incluyen en los ingresos.
+
+Para procesar pagos reales, cambia `PAYMENT_MODE=wompi` y proporciona al proceso del Backend `WOMPI_ENV=sandbox`, `WOMPI_PRIVATE_KEY` y `WOMPI_EVENTS_SECRET`; también debe tener `FRONTEND_URL`. No pegues esas credenciales en el código ni en Git, y no agregues valores a ningún `.env` desde esta guía. En el panel de Wompi registra el webhook:
 
 ```text
 https://<dominio-del-backend>/payments/wompi/webhook
 ```
 
-La app valida la firma del evento y el monto antes de marcar un pedido como pagado. Sin credenciales, el inicio de pago responde que Wompi no está configurado; no se simula un cobro. Cambia a producción solo después de recibir credenciales productivas y verificar la URL de eventos de Wompi.
+En modo Wompi la app valida la firma del evento y el monto antes de marcar un pedido como pagado. Cambia a producción solo después de recibir credenciales productivas y verificar la URL de eventos de Wompi.
 
 `render.yaml` prepara el Frontend estático, la API FastAPI y una base de datos PostgreSQL para Render. Al crear el Blueprint, Render solicitará las variables secretas marcadas `sync: false` (incluidas las credenciales de administrador, Gemini y Wompi). Configura primero las claves Sandbox y valida el endpoint del webhook con una compra de prueba. El alta del servicio en Render y cualquier pago real dependen de la cuenta y credenciales del propietario.
 

@@ -30,6 +30,7 @@ class CommerceTests(unittest.TestCase):
             "WOMPI_PRIVATE_KEY": "private-test-key",
             "WOMPI_EVENTS_SECRET": "events-test-secret",
             "FRONTEND_URL": "http://localhost:5173",
+            "PAYMENT_MODE": "wompi",
         }))
         main.startup()
         main.register(main.RegisterRequest(
@@ -159,6 +160,36 @@ class CommerceTests(unittest.TestCase):
         repeated_payment = self.start_payment(order["id"])
         self.assertEqual(repeated_payment["paymentUrl"], payment["paymentUrl"])
         self.assertEqual(self.product_stock(), 3)
+
+    def test_simulated_payment_approves_order_without_wompi_and_excludes_revenue(self):
+        order = self.create_order()
+        with patch.dict(os.environ, {"PAYMENT_MODE": "simulated"}):
+            payment = main.start_payment(main.PaymentRequest(orderId=order["id"]), self.user)
+
+        self.assertTrue(payment["simulated"])
+        self.assertEqual(payment["paymentStatus"], "APPROVED")
+        self.assertEqual(payment["paymentProvider"], "simulated")
+        self.assertNotIn("paymentUrl", payment)
+        self.assertEqual(self.product_stock(), 3)
+
+        connection = main.get_database()
+        saved = connection.execute(
+            "SELECT status, payment_status, payment_provider FROM orders WHERE id = ?",
+            (order["id"],),
+        ).fetchone()
+        connection.close()
+        self.assertEqual(saved["status"], "confirmed")
+        self.assertEqual(saved["payment_status"], "APPROVED")
+        self.assertEqual(saved["payment_provider"], "simulated")
+
+        report = main.admin_order_report(user=self.admin)
+        self.assertEqual(report["paidOrders"], 1)
+        self.assertEqual(report["revenueCop"], 0)
+
+        with patch.dict(os.environ, {"PAYMENT_MODE": "simulated"}):
+            with self.assertRaises(main.HTTPException) as error:
+                main.start_payment(main.PaymentRequest(orderId=order["id"]), self.user)
+        self.assertEqual(error.exception.status_code, 409)
 
     def test_approved_webhook_confirms_order_and_is_idempotent(self):
         order = self.create_order()
