@@ -4,6 +4,7 @@ import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
 import { useCart } from '../hooks/useCart'
 import { getDiscountedUnitPrice, getPlanTotal } from '../utils/servicePlans'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 const DISPLAY_LIMIT = 12
 
@@ -20,6 +21,7 @@ const Servicios = () => {
   const [showAllTrips, setShowAllTrips] = useState(false)
   const [selectedPlan, setSelectedPlan] = useState('couple')
   const [homeTicketCount, setHomeTicketCount] = useState(3)
+  const [pendingCartItem, setPendingCartItem] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [cartMessage, setCartMessage] = useState('')
@@ -208,7 +210,8 @@ const Servicios = () => {
                             type="button"
                             onClick={() => {
                               const quantity = selectedPlan === 'couple' ? 2 : homeTicketCount
-                              addItem({
+                              setCartMessage('')
+                              setPendingCartItem({
                                 itemType: 'service',
                                 itemId: trip.id,
                                 name: trip.title,
@@ -216,7 +219,6 @@ const Servicios = () => {
                                 planType: selectedPlan,
                                 quantity,
                               })
-                              setCartMessage(`${trip.title} · plan ${selectedPlan === 'couple' ? 'pareja' : 'hogar'}`)
                             }}
                           >
                             Agregar plan al carrito
@@ -262,6 +264,22 @@ const Servicios = () => {
         </>
       )}
       {loading && <p className="py-10 text-center text-sm text-gray-500">Cargando servicios…</p>}
+      <ConfirmDialog
+        open={Boolean(pendingCartItem)}
+        title="¿Agregar este servicio al carrito?"
+        message={pendingCartItem
+          ? `${pendingCartItem.name} · Plan ${pendingCartItem.planType === 'couple' ? 'pareja' : 'hogar'} · ${pendingCartItem.quantity} boletos · Total: ${formatCop(getPlanTotal(pendingCartItem.priceCop, pendingCartItem.planType, pendingCartItem.quantity))}.`
+          : ''}
+        confirmLabel="Sí, agregar"
+        onConfirm={() => {
+          if (!pendingCartItem) return
+          addItem(pendingCartItem)
+          setCartMessage(
+            `${pendingCartItem.name} se agregó correctamente al carrito con el plan ${pendingCartItem.planType === 'couple' ? 'pareja' : 'hogar'}.`,
+          )
+        }}
+        onCancel={() => setPendingCartItem(null)}
+      />
     </main>
   )
 }
