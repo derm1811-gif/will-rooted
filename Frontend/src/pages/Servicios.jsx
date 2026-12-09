@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
+import { useCart } from '../hooks/useCart'
 
 const DISPLAY_LIMIT = 12
 
@@ -12,6 +13,8 @@ const Servicios = () => {
   const [showAllTrips, setShowAllTrips] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [cartMessage, setCartMessage] = useState('')
+  const { addItem, count } = useCart()
 
   useEffect(() => {
     let cancelled = false
@@ -51,9 +54,13 @@ const Servicios = () => {
           Explora algunos de los paisajes naturales de Colombia y disfruta cada
           destino con respeto por su entorno.
         </p>
+        <Link className="mt-4 inline-flex items-center gap-2 rounded-full border border-brand-forest/20 bg-white px-4 py-2 text-sm font-bold text-brand-forest no-underline hover:bg-brand-sage" to="/carrito">
+          Ver carrito <span className="rounded-full bg-brand-forest px-2 py-0.5 text-xs text-white">{count}</span>
+        </Link>
       </header>
 
       {error && <p className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm text-red-800" role="alert">{error}</p>}
+      {cartMessage && <p className="mb-5 rounded-xl border border-green-200 bg-green-50 p-3 text-center text-sm text-green-800" role="status">{cartMessage}</p>}
 
       {!loading && !error && (
         <>
@@ -135,6 +142,23 @@ const Servicios = () => {
                       >
                         Consultar experiencia
                       </Link>
+                      <button
+                        className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-brand-forest/20 bg-white px-4 py-2 text-sm font-semibold text-brand-forest transition hover:bg-brand-sage disabled:cursor-not-allowed disabled:opacity-50"
+                        type="button"
+                        disabled={!Number.isInteger(trip.priceCop)}
+                        title={!Number.isInteger(trip.priceCop) ? 'Este servicio requiere cotización' : undefined}
+                        onClick={() => {
+                          addItem({
+                            itemType: 'service',
+                            itemId: trip.id,
+                            name: trip.title,
+                            priceCop: trip.priceCop,
+                          })
+                          setCartMessage(trip.title)
+                        }}
+                      >
+                        {Number.isInteger(trip.priceCop) ? 'Agregar experiencia al carrito' : 'Consultar para cotizar'}
+                      </button>
                     </div>
 
                     <button

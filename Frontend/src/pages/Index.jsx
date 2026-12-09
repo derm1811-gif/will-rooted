@@ -44,7 +44,7 @@ const destinations = [
 
 const Index = () => (
   <main className="overflow-hidden">
-    <section className="relative isolate bg-gradient-to-br from-brand-cream via-white to-brand-sage">
+    <section className="relative isolatebg-gradient-to-br from-brand-cream via-white to-brand-sage">
       <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full bg-brand-chrome/50 blur-3xl" aria-hidden="true" />
       <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[1fr_0.95fr] lg:gap-14 lg:py-20">
         <div className="relative z-10">
@@ -79,7 +79,7 @@ const Index = () => (
         </div>
 
         <div className="relative mx-auto w-full max-w-xl lg:max-w-none">
-          <div className="absolute -left-4 -top-4 h-24 w-24 rounded-tl-[2rem] border-l-2 border-t-2 border-brand-moss/50 sm:-left-6 sm:-top-6" aria-hidden="true" />
+          <div className="absolute -left-4 -top-4 h-24 w-24rounded-tl-[2rem] border-l-2 border-t-2 border-brand-moss/50 sm:-left-6 sm:-top-6" aria-hidden="true" />
           <img
             className="relative aspect-[4/3] w-full rounded-[2rem] object-cover shadow-2xl shadow-brand-forest/20"
             src={natureImages[1].image}
@@ -152,7 +152,7 @@ const Index = () => (
       </div>
     </section>
 
-    <section className="mx-4 mb-12 overflow-hidden rounded-[2rem] bg-brand-forest text-white shadow-xl shadow-brand-forest/15 sm:mx-6 sm:mb-16">
+    <section className="mx-4 mb-12 overflow-hiddenrounded-[2rem] bg-brand-forest text-white shadow-xl shadow-brand-forest/15 sm:mx-6 sm:mb-16">
       <div className="mx-auto grid max-w-7xl gap-6 px-6 py-9 sm:px-10 sm:py-12 lg:grid-cols-[1fr_auto] lg:items-center lg:px-14">
         <div>
           <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-brand-chrome">Explorar también es cuidar</p>

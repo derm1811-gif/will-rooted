@@ -4,6 +4,8 @@ import { apiRequest } from '../services/api'
 import useAuth from '../hooks/useAuth'
 import EmployeeWorkspace from './EmployeeWorkspace'
 import ServiceManagement from './ServiceManagement'
+import CommerceManagement from './CommerceManagement'
+import ConfirmDialog from './ConfirmDialog'
 import { DEFAULT_SERVICE_PERMISSIONS, SERVICE_PERMISSION_OPTIONS } from '../data/servicePermissions'
 import logo from '../assets/images/Logotipo Wild & Rooted con Montañas.png'
 import { isValidEmail, isValidPassword, passwordRequirements } from '../validation'
@@ -47,6 +49,7 @@ const AdminDashboard = () => {
   const [messageType, setMessageType] = useState('info')
   const [loading, setLoading] = useState(true)
   const [pendingUser, setPendingUser] = useState(null)
+  const [confirmation, setConfirmation] = useState(null)
   const [editingUser, setEditingUser] = useState(null)
   const [editForm, setEditForm] = useState(null)
   const [editError, setEditError] = useState('')
@@ -161,9 +164,18 @@ const AdminDashboard = () => {
     setMessage('')
   }
 
-  const logout = () => {
+  const confirmLogout = () => {
     clearSession()
     navigate('/login', { replace: true })
+  }
+
+  const logout = () => {
+    setConfirmation({
+      title: '¿Cerrar sesión?',
+      message: 'Se cerrará tu sesión en este dispositivo. Podrás volver a iniciar sesión cuando quieras.',
+      confirmLabel: 'Cerrar sesión',
+      onConfirm: confirmLogout,
+    })
   }
 
   const beginEdit = (user) => {
@@ -250,10 +262,6 @@ const AdminDashboard = () => {
   }
 
   const updateUser = async (user, action) => {
-    const actionText = action === 'delete' ? 'eliminar' : user.active ? 'desactivar' : 'activar'
-    const warning = action === 'delete' ? ' Esta acción no se puede deshacer.' : ''
-    if (!window.confirm(`¿Quieres ${actionText} a ${user.firstName}?${warning}`)) return
-
     setPendingUser(user.id)
     setMessage('')
     try {
@@ -279,6 +287,19 @@ const AdminDashboard = () => {
     } finally {
       setPendingUser(null)
     }
+  }
+
+  const requestUserAction = (user, action) => {
+    const actionText = action === 'delete' ? 'eliminar' : user.active ? 'desactivar' : 'activar'
+    setConfirmation({
+      title: action === 'delete' ? '¿Eliminar esta cuenta?' : `¿${actionText} esta cuenta?`,
+      message: action === 'delete'
+        ? `Se eliminará la cuenta de ${user.firstName} ${user.lastName}. Esta acción no se puede deshacer.`
+        : `La cuenta de ${user.firstName} ${user.lastName} se ${actionText}á${action === 'status' && user.active ? ' y perderá acceso al sistema' : ''}.`,
+      confirmLabel: action === 'delete' ? 'Eliminar cuenta' : actionText.charAt(0).toUpperCase() + actionText.slice(1),
+      danger: action === 'delete' || (action === 'status' && user.active),
+      onConfirm: () => updateUser(user, action),
+    })
   }
 
   const openPasswordReset = (user) => {
@@ -376,7 +397,6 @@ const AdminDashboard = () => {
       setMessage('Los roles base del sistema no pueden eliminarse.')
       return
     }
-    if (!window.confirm(`¿Quieres eliminar el rol ${role.label}?`)) return
     try {
       await apiRequest(`/admin/roles/${role.id}`, { method: 'DELETE' })
       if (await loadData()) {
@@ -389,6 +409,20 @@ const AdminDashboard = () => {
     }
   }
 
+  const requestRoleDelete = (role) => {
+    if (['superadmin', 'admin', 'editor', 'user'].includes(role.id)) {
+      deleteRole(role)
+      return
+    }
+    setConfirmation({
+      title: '¿Eliminar este rol?',
+      message: `Se eliminará el rol “${role.label}”. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Eliminar rol',
+      danger: true,
+      onConfirm: () => deleteRole(role),
+    })
+  }
+
   if (!currentUser) return null
 
   const canManageSuperadmin = currentUser.role === 'superadmin'
@@ -399,6 +433,7 @@ const AdminDashboard = () => {
     users: ['Usuarios', 'Busca, edita, activa y administra los roles de las cuentas.'],
     roles: ['Roles y permisos', 'Consulta el alcance de cada rol y asigna roles desde la edición de una cuenta.'],
     services: ['Servicios', 'Administra los servicios y experiencias publicados en el sitio.'],
+    commerce: ['Productos y pedidos', 'Administra el catálogo, las compras y los ingresos confirmados.'],
   }
   const [sectionTitle, sectionDescription] = sectionTitles[activeSection]
 
@@ -422,7 +457,7 @@ const AdminDashboard = () => {
         <button
           className={subtleButtonClass}
           type="button"
-          onClick={() => updateUser(user, 'status')}
+          onClick={() => requestUserAction(user, 'status')}
           disabled={busy || isSelf || protectedSuperadmin}
           title={isSelf ? 'No puedes desactivar tu propia cuenta.' : undefined}
         >
@@ -431,7 +466,7 @@ const AdminDashboard = () => {
         <button
           className={`${subtleButtonClass} border-red-200 text-red-800 hover:bg-red-50`}
           type="button"
-          onClick={() => updateUser(user, 'delete')}
+          onClick={() => requestUserAction(user, 'delete')}
           disabled={busy || isSelf || protectedAdministrator}
           title={isSelf ? 'No puedes eliminar tu propia cuenta.' : protectedAdministrator ? 'Solo un superadministrador puede eliminar administradores.' : undefined}
         >
@@ -491,6 +526,9 @@ const AdminDashboard = () => {
           <button type="button" aria-pressed={activeSection === 'services'} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold transition ${activeSection === 'services' ? 'bg-brand-sage text-brand-forest' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => selectSection('services')}>
             <span aria-hidden="true">✦</span> Servicios
           </button>
+          <button type="button" aria-pressed={activeSection === 'commerce'} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold transition ${activeSection === 'commerce' ? 'bg-brand-sage text-brand-forest' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => selectSection('commerce')}>
+            <span aria-hidden="true">▣</span> Productos y pedidos
+          </button>
           <button type="button" aria-pressed={activeSection === 'roles'} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-bold transition ${activeSection === 'roles' ? 'bg-brand-sage text-brand-forest' : 'text-gray-600 hover:bg-gray-50'}`} onClick={() => selectSection('roles')}>
             <span aria-hidden="true">⚙</span> Roles y permisos
           </button>
@@ -509,7 +547,7 @@ const AdminDashboard = () => {
       </aside>
 
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flexmin-h-[68px] items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
           <button
             className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-gray-200 bg-white text-xl text-brand-forest md:hidden"
             type="button"
@@ -532,7 +570,7 @@ const AdminDashboard = () => {
           </div>
         </header>
 
-        <main className="mx-auto w-[calc(100%-2rem)] max-w-[1440px] flex-1 py-6 sm:py-8">
+        <main className="mx-auto w-[calc(100%-2rem)]max-w-[1440px] flex-1 py-6 sm:py-8">
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
               <p className="mb-1 text-[0.7rem] font-extrabold uppercase tracking-[0.1em] text-brand-moss">{activeSection === 'users' ? 'Gestión de cuentas' : 'Centro de control'}</p>
@@ -612,7 +650,7 @@ const AdminDashboard = () => {
               </div>
 
               <div className="hidden overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm md:block">
-                <table className="min-w-[900px] w-full border-collapse text-left">
+                <table className="min-w-[900px]w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50 text-left text-xs font-extrabold uppercase tracking-wide text-gray-500"><th className="px-4 py-3" scope="col">Usuario</th><th className="px-4 py-3" scope="col">Contacto</th><th className="px-4 py-3" scope="col">Rol y permisos</th><th className="px-4 py-3" scope="col">Estado</th><th className="px-4 py-3" scope="col">Acciones</th></tr>
                   </thead>
@@ -706,7 +744,7 @@ const AdminDashboard = () => {
                       <div className="flex gap-2">
                         <button type="button" className={subtleButtonClass} onClick={() => openRoleModal(role)}>Editar</button>
                         {!['superadmin', 'admin', 'editor', 'user'].includes(role.id) && (
-                          <button type="button" className={`${subtleButtonClass} border-red-200 text-red-800 hover:bg-red-50`} onClick={() => deleteRole(role)}>Eliminar</button>
+                          <button type="button" className={`${subtleButtonClass} border-red-200 text-red-800 hover:bg-red-50`} onClick={() => requestRoleDelete(role)}>Eliminar</button>
                         )}
                       </div>
                     )}
@@ -724,12 +762,13 @@ const AdminDashboard = () => {
               <ServiceManagement isAdmin reloadKey={serviceReloadKey} />
             </section>
           )}
+          {activeSection === 'commerce' && <CommerceManagement />}
         </main>
       </div>
 
       {roleModalOpen && (
         <div className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4" role="dialog" aria-modal="true" aria-labelledby="role-modal-title">
-          <form className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={saveRole}>
+          <form className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={saveRole}>
             <div className="flex items-center justify-between gap-4">
               <h2 id="role-modal-title" className="text-xl font-bold text-brand-forest">{editingRole ? 'Editar rol' : 'Crear rol'}</h2>
               <button type="button" className="grid h-9 w-9 place-items-center rounded-lg border border-gray-200 text-xl text-gray-600 hover:bg-gray-50" onClick={() => setRoleModalOpen(false)} aria-label="Cerrar">×</button>
@@ -759,7 +798,7 @@ const AdminDashboard = () => {
 
       {resettingUser && (
         <div className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4" role="dialog" aria-modal="true" aria-labelledby="reset-password-title">
-          <form className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={savePasswordReset}>
+          <form className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={savePasswordReset}>
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="mb-1 text-[0.68rem] font-extrabold uppercase tracking-[0.1em] text-brand-moss">Recuperación sin correo</p>
@@ -812,7 +851,7 @@ const AdminDashboard = () => {
 
       {editingUser && editForm && (
         <div className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
-          <form className="w-full max-w-xl rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={saveUser}>
+          <form className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={saveUser}>
             <div className="flex items-center justify-between gap-4">
               <div><p className="mb-1 text-[0.68rem] font-extrabold uppercase tracking-[0.1em] text-brand-moss">Gestión de cuentas</p><h2 id="edit-user-title" className="text-xl font-bold text-brand-forest">Editar usuario</h2></div>
               <button type="button" className="grid h-9 w-9 place-items-center rounded-lg border border-gray-200 text-xl text-gray-600 hover:bg-gray-50" onClick={() => { setEditingUser(null); setEditForm(null) }} aria-label="Cerrar">×</button>
@@ -876,6 +915,15 @@ const AdminDashboard = () => {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmation)}
+        title={confirmation?.title}
+        message={confirmation?.message}
+        confirmLabel={confirmation?.confirmLabel}
+        danger={confirmation?.danger}
+        onConfirm={() => confirmation?.onConfirm()}
+        onCancel={() => setConfirmation(null)}
+      />
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import RegisterModal from '../components/RegisterModal'
 import { apiRequest } from '../services/api'
 import useAuth from '../hooks/useAuth'
@@ -9,6 +9,7 @@ import { isValidEmail } from '../validation'
 const Login = () => {
   // Datos del formulario, validación y mensajes de acceso.
   const navigate = useNavigate()
+  const location = useLocation()
   const { login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -40,7 +41,10 @@ const Login = () => {
       })
       login(data.access_token, data.user, remember)
       setMessage('Inicio de sesión correcto.')
-      navigate(['admin', 'superadmin'].includes(data.user.role) ? '/admin' : '/perfil')
+      navigate(
+        location.state?.from || (['admin', 'superadmin'].includes(data.user.role) ? '/admin' : '/perfil'),
+        { replace: true },
+      )
     } catch (error) {
       setMessage(error.message)
     }

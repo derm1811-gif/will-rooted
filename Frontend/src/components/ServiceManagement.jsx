@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { API_URL, apiRequest } from '../services/api'
 import { servicesImages } from '../data/servicesImages'
+import ConfirmDialog from './ConfirmDialog'
 
 const emptyForm = {
   destination: '',
@@ -30,6 +31,7 @@ const ServiceManagement = ({ permissions = noPermissions, isAdmin = false, reloa
   const [form, setForm] = useState(emptyForm)
   const [imageData, setImageData] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [serviceToDelete, setServiceToDelete] = useState(null)
 
   const loadServices = useCallback(() => apiRequest('/services'), [])
 
@@ -114,7 +116,6 @@ const ServiceManagement = ({ permissions = noPermissions, isAdmin = false, reloa
   }
 
   const deleteService = async (service) => {
-    if (!window.confirm(`¿Quieres eliminar el servicio “${service.title}”?`)) return
     setError('')
     setMessage('')
     try {
@@ -169,7 +170,7 @@ const ServiceManagement = ({ permissions = noPermissions, isAdmin = false, reloa
                 {(can('edit') || can('delete')) && (
                   <div className="mt-2 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
                     {can('edit') && <button className={subtleButtonClass} type="button" onClick={() => startEdit(service)}>Editar</button>}
-                    {can('delete') && <button className={`${subtleButtonClass} border-red-200 text-red-800 hover:bg-red-50`} type="button" onClick={() => deleteService(service)}>Eliminar</button>}
+                    {can('delete') && <button className={`${subtleButtonClass} border-red-200 text-red-800 hover:bg-red-50`} type="button" onClick={() => setServiceToDelete(service)}>Eliminar</button>}
                   </div>
                 )}
               </div>
@@ -179,7 +180,7 @@ const ServiceManagement = ({ permissions = noPermissions, isAdmin = false, reloa
       )}
 
       {editingService !== null && (
-        <div className="fixed inset-0 z-[1200] grid items-start justify-items-center overflow-y-auto bg-brand-forest/55 p-4" role="dialog" aria-modal="true" aria-labelledby="service-modal-title">
+        <div className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4" role="dialog" aria-modal="true" aria-labelledby="service-modal-title">
           <form className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl sm:p-7" onSubmit={saveService}>
             <div className="flex items-center justify-between gap-4">
               <h2 id="service-modal-title" className="text-xl font-bold text-brand-forest">{editingService ? 'Editar servicio' : 'Agregar servicio'}</h2>
@@ -251,6 +252,15 @@ const ServiceManagement = ({ permissions = noPermissions, isAdmin = false, reloa
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(serviceToDelete)}
+        title="¿Eliminar este servicio?"
+        message={`Se eliminará “${serviceToDelete?.title}” de las experiencias disponibles. Esta acción no se puede deshacer.`}
+        confirmLabel="Eliminar servicio"
+        danger
+        onConfirm={() => deleteService(serviceToDelete)}
+        onCancel={() => setServiceToDelete(null)}
+      />
     </section>
   )
 }

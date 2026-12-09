@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: wild-rooted-api
+    runtime: python
+    plan: starter
+    rootDir: Backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: APP_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: wild-rooted-db
+          property: connectionString
+      - key: USE_LOCAL_SQLITE
+        value: "false"
+      - key: FRONTEND_URL
+        value: https://${{wild-rooted-frontend.host}}
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: WOMPI_ENV
+        value: sandbox
+      - key: WOMPI_PRIVATE_KEY
+        sync: false
+      - key: WOMPI_EVENTS_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: wild-rooted-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build
+    rootDir: Frontend
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://${{wild-rooted-api.host}}
+
+databases:
+  - name: wild-rooted-db
+    plan: basic-256mb
+    databaseName: wild_rooted
+    user: wild_rooted

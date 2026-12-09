@@ -16,9 +16,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
+from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request as FastAPIRequest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -44,7 +45,13 @@ app.mount(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        origin.strip()
+        for origin in (
+            os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173")
+        ).split(",")
+        if origin.strip()
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -106,6 +113,9 @@ class DatabaseConnection:
 
     def commit(self):
         self.connection.commit()
+
+    def rollback(self):
+        self.connection.rollback()
 
     def close(self):
         self.connection.close()
@@ -713,6 +723,72 @@ class ServiceRequest(BaseModel):
         return value
 
 
+class ProductRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    category: str = Field(min_length=2, max_length=60)
+    description: str = Field(min_length=10, max_length=1500)
+    priceCop: int = Field(gt=0, le=1_000_000_000)
+    stock: int = Field(ge=0, le=1_000_000)
+    imageIndex: int = Field(ge=0, le=9)
+    active: bool = True
+
+    @field_validator("name", "category", "description")
+    @classmethod
+    def normalize_product_text(cls, value):
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El campo no puede estar vacío")
+        return value
+
+
+class OrderItemRequest(BaseModel):
+    itemType: Literal["product", "service"]
+    itemId: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=100)
+
+
+class OrderCreateRequest(BaseModel):
+    customerName: str = Field(min_length=2, max_length=120)
+    customerEmail: str = Field(min_length=6, max_length=254)
+    customerPhone: str = Field(min_length=7, max_length=30)
+    deliveryAddress: str | None = Field(default=None, max_length=240)
+    city: str | None = Field(default=None, max_length=100)
+    department: str | None = Field(default=None, max_length=100)
+    items: list[OrderItemRequest] = Field(min_length=1, max_length=50)
+
+    @field_validator("customerName", "customerPhone")
+    @classmethod
+    def normalize_order_text(cls, value):
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El campo no puede estar vacío")
+        return value
+
+    @field_validator("customerPhone")
+    @classmethod
+    def validate_order_phone(cls, value):
+        digits = re.sub(r"\D", "", value)
+        if not 7 <= len(digits) <= 15:
+            raise ValueError("El teléfono debe contener entre 7 y 15 dígitos")
+        return value
+
+    @field_validator("customerEmail")
+    @classmethod
+    def validate_order_email(cls, value):
+        value = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("Ingresa un correo electrónico válido")
+        return value
+
+
+class PaymentRequest(BaseModel):
+    orderId: int = Field(gt=0)
+
+
+class OrderStatusRequest(BaseModel):
+    status: Literal["confirmed", "in_progress", "shipped", "completed", "cancelled"]
+
+
 class ServiceImageUploadRequest(BaseModel):
     imageData: str = Field(min_length=30, max_length=7_000_100)
 
@@ -803,6 +879,79 @@ def startup():
         )
         """
     )
+    connection.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS products (
+            id {id_column},
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL,
+            price_cop BIGINT NOT NULL,
+            stock INTEGER NOT NULL DEFAULT 0,
+            image_index INTEGER NOT NULL DEFAULT 0,
+            active {active_column},
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS orders (
+            id {id_column},
+            reference TEXT NOT NULL UNIQUE,
+            user_id BIGINT NOT NULL,
+            customer_name TEXT NOT NULL,
+            customer_email TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            delivery_address TEXT,
+            city TEXT,
+            department TEXT,
+            subtotal_cop BIGINT NOT NULL,
+            shipping_cop BIGINT NOT NULL DEFAULT 0,
+            total_cop BIGINT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            payment_status TEXT NOT NULL DEFAULT 'PENDING',
+            payment_provider TEXT,
+            payment_link_id TEXT UNIQUE,
+            payment_url TEXT,
+            inventory_reserved {"BOOLEAN" if DATABASE_URL else "INTEGER"} NOT NULL DEFAULT FALSE,
+            reservation_expires_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS order_items (
+            id {id_column},
+            order_id BIGINT NOT NULL,
+            item_type TEXT NOT NULL,
+            item_id BIGINT NOT NULL,
+            item_name TEXT NOT NULL,
+            unit_price_cop BIGINT NOT NULL,
+            quantity INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS payments (
+            id {id_column},
+            order_id BIGINT NOT NULL,
+            provider TEXT NOT NULL,
+            provider_link_id TEXT,
+            provider_transaction_id TEXT UNIQUE,
+            status TEXT NOT NULL,
+            amount_in_cents BIGINT NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'COP',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
     if DATABASE_URL:
         image_column = connection.execute(
             """
@@ -836,6 +985,10 @@ def startup():
         "CREATE INDEX IF NOT EXISTS idx_password_reset_user_created "
         "ON password_reset_tokens (user_id, created_at)"
     )
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_products_active_category ON products (active, category)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders (user_id, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_status_payment ON orders (status, payment_status)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id)")
 
     # Seeds roles and permissions while preserving later customizations.
     for role_id, role in ROLES.items():
@@ -938,6 +1091,16 @@ def startup():
         connection.commit()
 
     connection.close()
+
+
+@app.get("/health")
+def health_check():
+    connection = get_database()
+    try:
+        connection.execute("SELECT 1")
+    finally:
+        connection.close()
+    return {"status": "ok"}
 
 
 @app.post("/auth/register")
@@ -1164,11 +1327,1096 @@ def list_services(credentials: HTTPAuthorizationCredentials | None = Depends(opt
             "description": row["description"],
             "duration": row["duration"],
             "price": row["price"],
+            "priceCop": parse_service_price(row["price"]),
             "imageIndex": row["image_index"],
             "imageUrl": row["image_url"],
         }
         for row in rows
     ]
+
+
+def parse_service_price(price, require_valid=False):
+    digits = re.sub(r"\D", "", str(price))
+    amount = int(digits) if digits else None
+    if amount is None or not 1 <= amount <= 1_000_000_000:
+        if require_valid:
+            raise HTTPException(
+                status_code=409,
+                detail="Este servicio no tiene un precio numérico válido para compra en línea",
+            )
+        return None
+    return amount
+
+
+def product_to_dict(row):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "category": row["category"],
+        "description": row["description"],
+        "priceCop": row["price_cop"],
+        "stock": row["stock"],
+        "imageIndex": row["image_index"],
+        "active": bool(row["active"]),
+    }
+
+
+@app.get("/products")
+def list_products(q: str | None = None, category: str | None = None):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    rows = connection.execute(
+        "SELECT id, name, category, description, price_cop, stock, image_index, active "
+        "FROM products WHERE active = TRUE ORDER BY id"
+    ).fetchall()
+    connection.close()
+    products = [product_to_dict(row) for row in rows]
+    if category and category.strip().lower() != "todas":
+        products = [
+            item for item in products
+            if item["category"].lower() == category.strip().lower()
+        ]
+    if q and q.strip():
+        term = q.strip().casefold()
+        products = [
+            item for item in products
+            if term in item["name"].casefold()
+            or term in item["description"].casefold()
+            or term in item["category"].casefold()
+        ]
+    return products
+
+
+@app.get("/products/{product_id}")
+def get_product(product_id: int):
+    connection = get_database()
+    row = connection.execute(
+        """
+        SELECT id, name, category, description, price_cop, stock, image_index, active
+        FROM products WHERE id = ? AND active = TRUE
+        """,
+        (product_id,),
+    ).fetchone()
+    connection.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return product_to_dict(row)
+
+
+@app.get("/admin/products")
+def admin_list_products(user=Depends(require_admin)):
+    connection = get_database()
+    rows = connection.execute(
+        """
+        SELECT id, name, category, description, price_cop, stock, image_index, active
+        FROM products ORDER BY id
+        """
+    ).fetchall()
+    connection.close()
+    return [product_to_dict(row) for row in rows]
+
+
+@app.post("/products")
+def create_product(data: ProductRequest, user=Depends(require_admin)):
+    now = datetime.now(timezone.utc).isoformat()
+    connection = get_database()
+    query = """
+        INSERT INTO products
+        (name, category, description, price_cop, stock, image_index, active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """
+    if DATABASE_URL:
+        query += " RETURNING id"
+    result = connection.execute(
+        query,
+        (
+            data.name,
+            data.category,
+            data.description,
+            data.priceCop,
+            data.stock,
+            data.imageIndex,
+            data.active,
+            now,
+            now,
+        ),
+    )
+    connection.commit()
+    product_id = result.fetchone()["id"] if DATABASE_URL else result.lastrowid
+    connection.close()
+    return {"id": product_id, "message": "Producto creado"}
+
+
+@app.patch("/products/{product_id}")
+def update_product(product_id: int, data: ProductRequest, user=Depends(require_admin)):
+    connection = get_database()
+    result = connection.execute(
+        """
+        UPDATE products
+        SET name = ?, category = ?, description = ?, price_cop = ?, stock = ?,
+            image_index = ?, active = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            data.name,
+            data.category,
+            data.description,
+            data.priceCop,
+            data.stock,
+            data.imageIndex,
+            data.active,
+            datetime.now(timezone.utc).isoformat(),
+            product_id,
+        ),
+    )
+    connection.commit()
+    connection.close()
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return {"message": "Producto actualizado"}
+
+
+@app.delete("/products/{product_id}")
+def deactivate_product(product_id: int, user=Depends(require_admin)):
+    connection = get_database()
+    result = connection.execute(
+        """
+        UPDATE products SET active = FALSE, updated_at = ?
+        WHERE id = ? AND active = TRUE
+        """,
+        (datetime.now(timezone.utc).isoformat(), product_id),
+    )
+    connection.commit()
+    connection.close()
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return {"message": "Producto desactivado"}
+
+
+@app.get("/services/{service_id}")
+def get_service(service_id: int):
+    connection = get_database()
+    row = connection.execute(
+        """
+        SELECT id, destination, category, title, description, duration, price, image_index, image_url
+        FROM services WHERE id = ?
+        """,
+        (service_id,),
+    ).fetchone()
+    connection.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Servicio no encontrado")
+    return {
+        "id": row["id"],
+        "destination": row["destination"],
+        "category": row["category"],
+        "title": row["title"],
+        "description": row["description"],
+        "duration": row["duration"],
+        "price": row["price"],
+        "priceCop": parse_service_price(row["price"]),
+        "imageIndex": row["image_index"],
+        "imageUrl": row["image_url"],
+    }
+
+
+def order_items_for(connection, order_id):
+    rows = connection.execute(
+        """
+        SELECT id, item_type, item_id, item_name, unit_price_cop, quantity
+        FROM order_items WHERE order_id = ? ORDER BY id
+        """,
+        (order_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "itemType": row["item_type"],
+            "itemId": row["item_id"],
+            "name": row["item_name"],
+            "unitPriceCop": row["unit_price_cop"],
+            "quantity": row["quantity"],
+            "lineTotalCop": row["unit_price_cop"] * row["quantity"],
+        }
+        for row in rows
+    ]
+
+
+def order_to_dict(connection, row, include_customer=False):
+    result = {
+        "id": row["id"],
+        "reference": row["reference"],
+        "items": order_items_for(connection, row["id"]),
+        "subtotalCop": row["subtotal_cop"],
+        "shippingCop": row["shipping_cop"],
+        "totalCop": row["total_cop"],
+        "status": row["status"],
+        "paymentStatus": row["payment_status"],
+        "paymentUrl": row["payment_url"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+        "deliveryAddress": row["delivery_address"],
+        "city": row["city"],
+        "department": row["department"],
+    }
+    if include_customer:
+        result.update(
+            {
+                "userId": row["user_id"],
+                "customerName": row["customer_name"],
+                "customerEmail": row["customer_email"],
+                "customerPhone": row["customer_phone"],
+            }
+        )
+    return result
+
+
+def release_order_inventory(connection, order, payment_status="CANCELLED"):
+    if order["payment_status"] == "APPROVED":
+        return
+    if order["inventory_reserved"]:
+        rows = connection.execute(
+            "SELECT item_id, quantity FROM order_items "
+            "WHERE order_id = ? AND item_type = 'product'",
+            (order["id"],),
+        ).fetchall()
+        for row in rows:
+            connection.execute(
+                "UPDATE products SET stock = stock + ?, updated_at = ? WHERE id = ?",
+                (row["quantity"], datetime.now(timezone.utc).isoformat(), row["item_id"]),
+            )
+    now = datetime.now(timezone.utc).isoformat()
+    connection.execute(
+        """
+        UPDATE orders SET inventory_reserved = FALSE, status = 'cancelled',
+        payment_status = ?, updated_at = ? WHERE id = ?
+        """,
+        (payment_status, now, order["id"]),
+    )
+
+
+def expire_pending_reservations(connection):
+    now = datetime.now(timezone.utc)
+    rows = connection.execute(
+        """
+        SELECT * FROM orders
+        WHERE inventory_reserved = TRUE AND payment_status = 'PENDING'
+            AND reservation_expires_at IS NOT NULL
+        """
+    ).fetchall()
+    expired = 0
+    for order in rows:
+        if datetime.fromisoformat(order["reservation_expires_at"]) <= now:
+            release_order_inventory(connection, order)
+            expired += 1
+    if expired:
+        connection.commit()
+
+
+@app.post("/orders")
+def create_order(data: OrderCreateRequest, user=Depends(current_user)):
+    quantities = {}
+    for item in data.items:
+        key = (item.itemType, item.itemId)
+        quantities[key] = quantities.get(key, 0) + item.quantity
+        if quantities[key] > 100:
+            raise HTTPException(status_code=422, detail="La cantidad máxima por artículo es 100")
+
+    connection = get_database()
+    resolved_items = []
+    contains_products = False
+    try:
+        expire_pending_reservations(connection)
+        for (item_type, item_id), quantity in quantities.items():
+            if item_type == "product":
+                row = connection.execute(
+                    """
+                    SELECT id, name, price_cop, stock FROM products
+                    WHERE id = ? AND active = TRUE
+                    """,
+                    (item_id,),
+                ).fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Uno de los productos ya no está disponible")
+                if row["stock"] < quantity:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Existencias insuficientes para {row['name']}",
+                    )
+                resolved_items.append(
+                    {
+                        "type": item_type,
+                        "id": item_id,
+                        "name": row["name"],
+                        "price": row["price_cop"],
+                        "quantity": quantity,
+                    }
+                )
+                contains_products = True
+            else:
+                row = connection.execute(
+                    "SELECT id, title, price FROM services WHERE id = ?",
+                    (item_id,),
+                ).fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Uno de los servicios ya no está disponible")
+                resolved_items.append(
+                    {
+                        "type": item_type,
+                        "id": item_id,
+                        "name": row["title"],
+                        "price": parse_service_price(row["price"], require_valid=True),
+                        "quantity": quantity,
+                    }
+                )
+
+        if contains_products and not (
+            (data.deliveryAddress or "").strip()
+            and (data.city or "").strip()
+            and (data.department or "").strip()
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Completa dirección, ciudad y departamento para enviar productos",
+            )
+
+        subtotal = sum(item["price"] * item["quantity"] for item in resolved_items)
+        now = datetime.now(timezone.utc).isoformat()
+        reference = f"WR-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
+        insert = """
+            INSERT INTO orders
+            (reference, user_id, customer_name, customer_email, customer_phone,
+             delivery_address, city, department, subtotal_cop, shipping_cop,
+             total_cop, status, payment_status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', 'PENDING', ?, ?)
+        """
+        if DATABASE_URL:
+            insert += " RETURNING id"
+        result = connection.execute(
+            insert,
+            (
+                reference,
+                user["id"],
+                " ".join(data.customerName.split()),
+                data.customerEmail,
+                " ".join(data.customerPhone.split()),
+                data.deliveryAddress.strip() if data.deliveryAddress else None,
+                data.city.strip() if data.city else None,
+                data.department.strip() if data.department else None,
+                subtotal,
+                subtotal,
+                now,
+                now,
+            ),
+        )
+        order_id = result.fetchone()["id"] if DATABASE_URL else result.lastrowid
+        for item in resolved_items:
+            connection.execute(
+                """
+                INSERT INTO order_items
+                (order_id, item_type, item_id, item_name, unit_price_cop, quantity, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order_id,
+                    item["type"],
+                    item["id"],
+                    item["name"],
+                    item["price"],
+                    item["quantity"],
+                    now,
+                ),
+            )
+        connection.commit()
+        order = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        response = order_to_dict(connection, order, include_customer=True)
+        return response
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception:
+        connection.rollback()
+        logger.exception("No se pudo crear el pedido")
+        raise HTTPException(status_code=500, detail="No se pudo crear el pedido") from None
+    finally:
+        connection.close()
+
+
+@app.get("/orders")
+def list_customer_orders(user=Depends(current_user)):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    rows = connection.execute(
+        "SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC",
+        (user["id"],),
+    ).fetchall()
+    result = [order_to_dict(connection, row) for row in rows]
+    connection.close()
+    return result
+
+
+@app.get("/orders/by-reference/{reference}")
+def get_order_by_reference(reference: str, user=Depends(current_user)):
+    connection = get_database()
+    row = connection.execute(
+        "SELECT * FROM orders WHERE reference = ? AND user_id = ?",
+        (reference, user["id"]),
+    ).fetchone()
+    if not row:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    response = order_to_dict(connection, row)
+    connection.close()
+    return response
+
+
+@app.get("/orders/{order_id}")
+def get_customer_order(order_id: int, user=Depends(current_user)):
+    connection = get_database()
+    row = connection.execute(
+        "SELECT * FROM orders WHERE id = ? AND user_id = ?",
+        (order_id, user["id"]),
+    ).fetchone()
+    if not row:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    response = order_to_dict(connection, row)
+    connection.close()
+    return response
+
+
+@app.get("/admin/orders")
+def admin_list_orders(
+    q: str | None = None,
+    status: str | None = None,
+    dateFrom: str | None = None,
+    dateTo: str | None = None,
+    user=Depends(require_admin),
+):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    rows = connection.execute(
+        """
+        SELECT o.*, u.first_name AS account_first_name, u.last_name AS account_last_name
+        FROM orders o JOIN users u ON u.id = o.user_id
+        ORDER BY o.created_at DESC
+        """
+    ).fetchall()
+    orders = []
+    query = q.strip().casefold() if q else ""
+    for row in rows:
+        if status and status != "all" and row["status"] != status:
+            continue
+        if dateFrom and row["created_at"][:10] < dateFrom:
+            continue
+        if dateTo and row["created_at"][:10] > dateTo:
+            continue
+        if query and not any(
+            query in str(value).casefold()
+            for value in (row["reference"], row["customer_name"], row["customer_email"])
+        ):
+            continue
+        order = order_to_dict(connection, row, include_customer=True)
+        order["accountName"] = (
+            f"{row['account_first_name']} {row['account_last_name']}".strip()
+        )
+        orders.append(order)
+    connection.close()
+    return orders
+
+
+@app.patch("/admin/orders/{order_id}")
+def admin_update_order_status(
+    order_id: int,
+    data: OrderStatusRequest,
+    user=Depends(require_admin),
+):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    order = connection.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if not order:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    if data.status == "cancelled" and order["payment_status"] == "APPROVED":
+        connection.close()
+        raise HTTPException(
+            status_code=409,
+            detail="El pago ya fue aprobado; procesa el reembolso antes de cancelar este pedido",
+        )
+    if data.status == "cancelled" and order["payment_status"] == "PENDING" and order["inventory_reserved"]:
+        connection.close()
+        raise HTTPException(
+            status_code=409,
+            detail="No se puede cancelar mientras el enlace de pago siga vigente",
+        )
+    if data.status != "cancelled" and order["payment_status"] != "APPROVED":
+        connection.close()
+        raise HTTPException(
+            status_code=409,
+            detail="El pedido solo puede avanzar después de confirmar el pago",
+        )
+    if data.status == "cancelled":
+        release_order_inventory(connection, order)
+        connection.execute(
+            "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
+            (datetime.now(timezone.utc).isoformat(), order_id),
+        )
+    else:
+        connection.execute(
+            "UPDATE orders SET status = ?, updated_at = ? WHERE id = ?",
+            (data.status, datetime.now(timezone.utc).isoformat(), order_id),
+        )
+    connection.commit()
+    connection.close()
+    return {"message": "Estado del pedido actualizado"}
+
+
+@app.get("/admin/orders/report")
+def admin_order_report(dateFrom: str | None = None, dateTo: str | None = None, user=Depends(require_admin)):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    rows = connection.execute(
+        """
+        SELECT status, payment_status, total_cop, created_at
+        FROM orders ORDER BY created_at
+        """
+    ).fetchall()
+    filtered = [
+        row for row in rows
+        if (not dateFrom or row["created_at"][:10] >= dateFrom)
+        and (not dateTo or row["created_at"][:10] <= dateTo)
+    ]
+    report = {
+        "orders": len(filtered),
+        "paidOrders": sum(1 for row in filtered if row["payment_status"] == "APPROVED"),
+        "revenueCop": sum(
+            row["total_cop"] for row in filtered if row["payment_status"] == "APPROVED"
+        ),
+        "pendingPayments": sum(
+            1 for row in filtered if row["payment_status"] == "PENDING"
+        ),
+    }
+    connection.close()
+    return report
+
+
+def get_wompi_settings():
+    environment = os.getenv("WOMPI_ENV", "sandbox").strip().lower()
+    if environment not in {"sandbox", "production"}:
+        raise HTTPException(status_code=500, detail="WOMPI_ENV debe ser sandbox o production")
+    private_key = os.getenv("WOMPI_PRIVATE_KEY", "").strip()
+    events_secret = os.getenv("WOMPI_EVENTS_SECRET", "").strip()
+    if not private_key or not events_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Wompi no está configurado. Define WOMPI_PRIVATE_KEY y WOMPI_EVENTS_SECRET en el entorno del Backend.",
+        )
+    host = "sandbox.wompi.co" if environment == "sandbox" else "production.wompi.co"
+    expected_event_environment = "test" if environment == "sandbox" else "prod"
+    return {
+        "environment": environment,
+        "private_key": private_key,
+        "events_secret": events_secret,
+        "api_url": f"https://{host}/v1",
+        "expected_event_environment": expected_event_environment,
+    }
+
+
+def create_wompi_payment_link(order, settings):
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173").split(",")[0].strip().rstrip("/")
+    redirect_url = (
+        f"{frontend_url}/pago/resultado?"
+        f"reference={quote(order['reference'], safe='')}"
+    )
+    payload = {
+        "name": f"Pedido {order['reference']}",
+        "description": f"Compra en Wild & Rooted, pedido {order['reference']}",
+        "single_use": True,
+        "collect_shipping": False,
+        "currency": "COP",
+        "amount_in_cents": order["total_cop"] * 100,
+        "redirect_url": redirect_url,
+        "sku": order["reference"],
+        "expires_at": order["reservation_expires_at"].replace("+00:00", "Z"),
+    }
+    request = Request(
+        f"{settings['api_url']}/payment_links",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {settings['private_key']}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        logger.exception("Wompi devolvió una respuesta no válida al crear el link")
+        raise HTTPException(
+            status_code=502,
+            detail="Wompi devolvió una respuesta no válida. No se pudo iniciar el pago.",
+        ) from None
+    except HTTPError as error:
+        logger.warning("Wompi rechazó la creación del link: HTTP %s", error.code)
+        raise HTTPException(
+            status_code=502,
+            detail="Wompi no pudo iniciar el pago. No se realizó ningún cobro.",
+        ) from error
+    except (URLError, TimeoutError):
+        logger.exception("No fue posible conectar con Wompi")
+        raise HTTPException(
+            status_code=502,
+            detail="No fue posible conectar con Wompi. Intenta nuevamente.",
+        ) from None
+
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=502, detail="Wompi devolvió una respuesta no válida")
+    response_data = result.get("data")
+    link_id = response_data.get("id") if isinstance(response_data, dict) else None
+    if not isinstance(link_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", link_id):
+        raise HTTPException(status_code=502, detail="Wompi devolvió un link de pago no válido")
+    return link_id, f"https://checkout.wompi.co/l/{quote(link_id, safe='')}"
+
+
+@app.post("/payments")
+def start_payment(data: PaymentRequest, user=Depends(current_user)):
+    connection = get_database()
+    expire_pending_reservations(connection)
+    order_query = "SELECT * FROM orders WHERE id = ? AND user_id = ?"
+    if DATABASE_URL:
+        order_query += " FOR UPDATE"
+    else:
+        connection.execute("BEGIN IMMEDIATE")
+    order = connection.execute(order_query, (data.orderId, user["id"])).fetchone()
+    if not order:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    if order["payment_status"] == "APPROVED":
+        connection.close()
+        raise HTTPException(status_code=409, detail="Este pedido ya fue pagado")
+    if order["status"] == "cancelled":
+        connection.close()
+        raise HTTPException(status_code=409, detail="Este pedido fue cancelado")
+    if order["payment_url"] and order["payment_status"] == "PENDING":
+        response = {
+            "orderId": order["id"],
+            "reference": order["reference"],
+            "paymentUrl": order["payment_url"],
+            "paymentStatus": order["payment_status"],
+        }
+        connection.close()
+        return response
+    try:
+        settings = get_wompi_settings()
+    except HTTPException:
+        connection.close()
+        raise
+
+    now = datetime.now(timezone.utc)
+    if order["inventory_reserved"] and order["reservation_expires_at"]:
+        expires_at = datetime.fromisoformat(order["reservation_expires_at"])
+        if expires_at <= now:
+            release_order_inventory(connection, order)
+            connection.commit()
+            connection.close()
+            raise HTTPException(status_code=409, detail="La reserva de existencias venció. Crea un pedido nuevo.")
+        if not order["payment_url"]:
+            connection.close()
+            raise HTTPException(
+                status_code=409,
+                detail="El enlace de pago se está preparando. Espera un momento e inténtalo de nuevo.",
+            )
+
+    try:
+        item_rows = connection.execute(
+            "SELECT item_id, quantity FROM order_items "
+            "WHERE order_id = ? AND item_type = 'product'",
+            (order["id"],),
+        ).fetchall()
+        if not order["inventory_reserved"]:
+            for item in item_rows:
+                updated = connection.execute(
+                    """
+                    UPDATE products SET stock = stock - ?, updated_at = ?
+                    WHERE id = ? AND active = TRUE AND stock >= ?
+                    """,
+                    (
+                        item["quantity"],
+                        now.isoformat(),
+                        item["item_id"],
+                        item["quantity"],
+                    ),
+                )
+                if updated.rowcount != 1:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Un producto del pedido se agotó antes de iniciar el pago",
+                    )
+            expires_at = (now + timedelta(minutes=30)).isoformat()
+            connection.execute(
+                """
+                UPDATE orders SET inventory_reserved = TRUE, reservation_expires_at = ?,
+                    payment_provider = 'wompi', updated_at = ?
+                WHERE id = ?
+                """,
+                (expires_at, now.isoformat(), order["id"]),
+            )
+        connection.commit()
+        order_for_payment = dict(order)
+        order_for_payment["reservation_expires_at"] = (
+            (now + timedelta(minutes=30)).isoformat()
+            if not order["inventory_reserved"]
+            else order["reservation_expires_at"]
+        )
+    except HTTPException:
+        connection.rollback()
+        connection.close()
+        raise
+    except Exception:
+        connection.rollback()
+        connection.close()
+        logger.exception("No se pudieron reservar existencias para el pago")
+        raise HTTPException(status_code=500, detail="No se pudo reservar el inventario") from None
+    connection.close()
+
+    try:
+        link_id, payment_url = create_wompi_payment_link(order_for_payment, settings)
+    except HTTPException:
+        cleanup = get_database()
+        fresh_order = cleanup.execute("SELECT * FROM orders WHERE id = ?", (order["id"],)).fetchone()
+        if fresh_order:
+            release_order_inventory(cleanup, fresh_order, payment_status="ERROR")
+            cleanup.commit()
+        cleanup.close()
+        raise
+
+    now_text = datetime.now(timezone.utc).isoformat()
+    connection = get_database()
+    try:
+        connection.execute(
+            """
+            UPDATE orders SET payment_link_id = ?, payment_url = ?, payment_provider = 'wompi',
+                payment_status = 'PENDING', updated_at = ? WHERE id = ?
+            """,
+            (link_id, payment_url, now_text, order["id"]),
+        )
+        payment = connection.execute(
+            "SELECT id FROM payments WHERE order_id = ?",
+            (order["id"],),
+        ).fetchone()
+        if payment:
+            connection.execute(
+                """
+                UPDATE payments SET provider_link_id = ?, status = 'PENDING',
+                    amount_in_cents = ?, updated_at = ? WHERE order_id = ?
+                """,
+                (link_id, order["total_cop"] * 100, now_text, order["id"]),
+            )
+        else:
+            connection.execute(
+                """
+                INSERT INTO payments
+                (order_id, provider, provider_link_id, status, amount_in_cents, currency, created_at, updated_at)
+                VALUES (?, 'wompi', ?, 'PENDING', ?, 'COP', ?, ?)
+                """,
+                (order["id"], link_id, order["total_cop"] * 100, now_text, now_text),
+            )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        logger.exception("No se pudo guardar el enlace de pago en el pedido %s", order["id"])
+        connection.close()
+        cleanup = get_database()
+        fresh_order = cleanup.execute("SELECT * FROM orders WHERE id = ?", (order["id"],)).fetchone()
+        if fresh_order:
+            release_order_inventory(cleanup, fresh_order, payment_status="ERROR")
+            cleanup.commit()
+        cleanup.close()
+        raise HTTPException(
+            status_code=500,
+            detail="Wompi creó el enlace, pero no se pudo guardar el pedido. Inicia un nuevo pedido.",
+        ) from None
+    connection.close()
+    return {
+        "orderId": order["id"],
+        "reference": order["reference"],
+        "paymentUrl": payment_url,
+        "paymentStatus": "PENDING",
+    }
+
+
+@app.get("/payments/{order_id}")
+def get_payment_status(order_id: int, user=Depends(current_user)):
+    connection = get_database()
+    row = connection.execute(
+        "SELECT id, reference, status, payment_status, payment_url, total_cop "
+        "FROM orders WHERE id = ? AND user_id = ?",
+        (order_id, user["id"]),
+    ).fetchone()
+    connection.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    return {
+        "orderId": row["id"],
+        "reference": row["reference"],
+        "orderStatus": row["status"],
+        "paymentStatus": row["payment_status"],
+        "paymentUrl": row["payment_url"],
+        "totalCop": row["total_cop"],
+    }
+
+
+def nested_event_value(data, property_path):
+    value = data
+    for segment in property_path.split("."):
+        if not isinstance(value, dict) or segment not in value:
+            raise HTTPException(status_code=400, detail="La firma de Wompi referencia datos inexistentes")
+        value = value[segment]
+    if value is None:
+        raise HTTPException(status_code=400, detail="La firma de Wompi contiene un valor vacío")
+    return str(value)
+
+
+def verify_wompi_event(event, header_checksum, settings):
+    signature = event.get("signature")
+    properties = signature.get("properties") if isinstance(signature, dict) else None
+    checksum = signature.get("checksum") if isinstance(signature, dict) else None
+    timestamp = event.get("timestamp")
+    data = event.get("data")
+    if (
+        not isinstance(properties, list)
+        or not properties
+        or not all(isinstance(item, str) for item in properties)
+        or not isinstance(checksum, str)
+        or type(timestamp) is not int
+        or not isinstance(data, dict)
+    ):
+        raise HTTPException(status_code=400, detail="Evento de Wompi incompleto")
+    payload = "".join(nested_event_value(data, item) for item in properties)
+    payload += str(timestamp) + settings["events_secret"]
+    expected = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(expected.lower(), checksum.lower()):
+        raise HTTPException(status_code=401, detail="Firma de evento de Wompi inválida")
+    if header_checksum and not hmac.compare_digest(expected.lower(), header_checksum.lower()):
+        raise HTTPException(status_code=401, detail="Checksum de Wompi inválido")
+    if event.get("environment") != settings["expected_event_environment"]:
+        raise HTTPException(status_code=400, detail="El ambiente del evento no coincide con Wompi")
+
+
+@app.post("/payments/wompi/webhook")
+async def wompi_webhook(request: FastAPIRequest):
+    settings = get_wompi_settings()
+    try:
+        event = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="El evento de Wompi no contiene JSON válido") from None
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="El evento de Wompi no es válido")
+    if event.get("event") != "transaction.updated":
+        return {"message": "Evento ignorado"}
+
+    verify_wompi_event(event, request.headers.get("X-Event-Checksum"), settings)
+    transaction = (event.get("data") or {}).get("transaction")
+    if not isinstance(transaction, dict):
+        raise HTTPException(status_code=400, detail="Evento de transacción incompleto")
+    link_id = transaction.get("payment_link_id")
+    if not isinstance(link_id, str) or not link_id:
+        raise HTTPException(status_code=400, detail="El evento no identifica el link de pago")
+    status_map = {
+        "PENDING": "PENDING",
+        "APPROVED": "APPROVED",
+        "DECLINED": "DECLINED",
+        "ERROR": "ERROR",
+        "VOIDED": "CANCELLED",
+    }
+    payment_status = status_map.get(str(transaction.get("status", "")).upper())
+    if not payment_status:
+        return {"message": "Estado de transacción ignorado"}
+    connection = get_database()
+    order = connection.execute(
+        "SELECT * FROM orders WHERE payment_link_id = ?",
+        (link_id,),
+    ).fetchone()
+    if not order:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Pedido asociado al pago no encontrado")
+    if (
+        transaction.get("currency") != "COP"
+        or transaction.get("amount_in_cents") != order["total_cop"] * 100
+    ):
+        connection.close()
+        raise HTTPException(status_code=400, detail="El monto notificado no coincide con el pedido")
+
+    now = datetime.now(timezone.utc).isoformat()
+    current_status = order["payment_status"]
+    if current_status == "APPROVED":
+        effective_status = "APPROVED"
+    elif current_status in {"DECLINED", "ERROR", "CANCELLED"} and payment_status == "PENDING":
+        effective_status = current_status
+    else:
+        effective_status = payment_status
+
+    if current_status != effective_status:
+        if effective_status == "APPROVED":
+            connection.execute(
+                """
+                UPDATE orders SET payment_status = 'APPROVED',
+                    status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END,
+                    updated_at = ? WHERE id = ?
+                """,
+                (now, order["id"]),
+            )
+        elif effective_status in {"DECLINED", "ERROR", "CANCELLED"}:
+            release_order_inventory(connection, order, payment_status=effective_status)
+        else:
+            connection.execute(
+                "UPDATE orders SET payment_status = 'PENDING', updated_at = ? WHERE id = ?",
+                (now, order["id"]),
+            )
+    connection.execute(
+        """
+        UPDATE payments SET provider_transaction_id = ?, status = ?, updated_at = ?
+        WHERE order_id = ?
+        """,
+        (
+            transaction.get("id"),
+            effective_status,
+            now,
+            order["id"],
+        ),
+    )
+    connection.commit()
+    connection.close()
+    return {"message": "Evento de Wompi procesado"}
+
+
+def call_gemini(message, history, services):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="El asistente no está disponible porque falta configurar GEMINI_API_KEY",
+        )
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
+        raise HTTPException(status_code=500, detail="GEMINI_MODEL no es válido")
+
+    catalog = "\n".join(
+        (
+            f"- {service['title']}: {service['description']} "
+            f"Destino: {service['destination']}. Categoría: {service['category']}. "
+            f"Duración: {service['duration']}. Precio: {service['price']}."
+        )
+        for service in services
+    ) or "- No hay servicios registrados."
+
+    system_prompt = (
+        "Eres el asistente virtual de Wild & Rooted, una empresa colombiana de "
+        "turismo de naturaleza. Responde siempre en español claro y breve. "
+        "Usa únicamente el contexto proporcionado y no inventes disponibilidad, "
+        "precios, datos de contacto ni políticas. "
+        "Horario: lunes a sábado de 8:00 a. m. a 6:00 p. m.; domingo cerrado. "
+        "Atención: contacto@naturalezaviva.com y +57 300 000 0000. "
+        "Ubicación: Medellín, Colombia. Métodos de pago: la pasarela de pagos "
+        "electrónicos se habilitará para compras en línea; actualmente no confirmes "
+        "pagos ni estados de pedidos. "
+        "Para una compra, orienta a consultar el servicio y completar el formulario "
+        "de contacto. Si preguntan por pedidos reales, indica que deben iniciar "
+        "sesión para consultar su historial; no inventes estados.\n\n"
+        f"CATÁLOGO ACTUAL:\n{catalog}"
+    )
+
+    contents = [{"role": "user", "parts": [{"text": system_prompt}]}]
+    for item in history[-10:]:
+        if not isinstance(item, dict):
+            continue
+        role = "model" if item.get("role") == "assistant" else "user"
+        text = str(item.get("text", "")).strip()
+        if text:
+            contents.append({"role": role, "parts": [{"text": text[:2000]}]})
+    contents.append({"role": "user", "parts": [{"text": message}]})
+
+    payload = json.dumps({"contents": contents}).encode("utf-8")
+    endpoint = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{quote(model, safe='')} :generateContent"
+    ).replace(" :generateContent", ":generateContent")
+    url = f"{endpoint}?key={quote(api_key, safe='')}"
+    request = Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urlopen(request, timeout=20) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        logger.warning("Gemini rechazó la solicitud: HTTP %s", error.code)
+        raise HTTPException(
+            status_code=502,
+            detail="El asistente no pudo procesar la consulta en este momento",
+        ) from error
+    except (URLError, TimeoutError):
+        logger.exception("No fue posible conectar con Gemini")
+        raise HTTPException(
+            status_code=502,
+            detail="No fue posible conectar con el asistente",
+        ) from None
+
+    candidates = result.get("candidates") or []
+    if not candidates:
+        raise HTTPException(status_code=502, detail="El asistente no generó una respuesta")
+    parts = candidates[0].get("content", {}).get("parts") or []
+    answer = " ".join(
+        str(part["text"]).strip()
+        for part in parts
+        if isinstance(part, dict) and part.get("text")
+    ).strip()
+    if not answer:
+        raise HTTPException(status_code=502, detail="El asistente no generó una respuesta")
+    return answer
+
+
+class ChatbotRequest(BaseModel):
+    message: str = Field(min_length=2, max_length=2000)
+    history: list[dict] = Field(default_factory=list, max_length=12)
+
+    @field_validator("message")
+    @classmethod
+    def normalize_chatbot_message(cls, value):
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("El mensaje no puede estar vacío")
+        return value
+
+
+@app.post("/chatbot")
+def chatbot(data: ChatbotRequest, user=Depends(current_user)):
+    connection = get_database()
+    rows = connection.execute(
+        """
+        SELECT title, description, destination, category, duration, price
+        FROM services ORDER BY id
+        """
+    ).fetchall()
+    connection.close()
+    services = [
+        {
+            "title": row["title"],
+            "description": row["description"],
+            "destination": row["destination"],
+            "category": row["category"],
+            "duration": row["duration"],
+            "price": row["price"],
+        }
+        for row in rows
+    ]
+    answer = call_gemini(data.message, data.history, services)
+    return {"reply": answer}
 
 
 @app.post("/services/images")
