@@ -196,13 +196,13 @@ const Servicios = () => {
       {loading && <p className="py-10 text-center text-sm text-gray-500">Cargando servicios…</p>}
       {selectedTrip && (
         <div
-          className="fixed inset-0 z-[1200] grid place-items-center overflow-y-auto bg-brand-forest/55 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[1200] grid place-items-start justify-items-center overflow-y-auto bg-brand-forest/55 p-4 pt-[78px] backdrop-blur-[2px] md:pt-[86px]"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeTripDetails()
           }}
         >
           <section
-            className="my-auto max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
+            className="max-h-[calc(100dvh-94px)] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7 md:max-h-[calc(100dvh-102px)]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="trip-details-title"
